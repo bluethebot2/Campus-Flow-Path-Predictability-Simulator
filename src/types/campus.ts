@@ -1,0 +1,214 @@
+export type Point2D = {
+  x: number;
+  y: number;
+};
+
+export type BuildingCategory = 'academic' | 'landmark' | 'residential' | 'social';
+
+/**
+ * The 5 core activity areas defined in the campus simulation architecture.
+ */
+export type CoreActivityArea =
+  | 'Class'
+  | 'Waiting Gazebo'
+  | 'Cafe'
+  | 'Mosque'
+  | 'Residential College';
+
+export interface CampusBuilding {
+  id: string;
+  name: string;
+  shortLabel: string;
+  subLabel?: string;
+  category: BuildingCategory;
+  activityArea: CoreActivityArea;
+  /** Ordered polygon vertices in normalized world coordinates (1400 x 860). */
+  polygon: Point2D[];
+  /** Optional secondary architectural footprint (e.g. attached annex). */
+  secondaryPolygons?: Point2D[][];
+  labelAnchor: {
+    x: number;
+    y: number;
+    rotation?: number;
+  };
+  /** Graph node IDs serving as entrances for Phases 2–4 pathfinding. */
+  entryNodeIds: string[];
+  /** Planned dispenser inventory reference from blueprint (read-only metadata for Phase 7). */
+  plannedDispenserSlots: number;
+  description: string;
+}
+
+export type WaitingSpotType =
+  | 'waiting_gazebo'
+  | 'waiting_gazebo_large'
+  | 'common_wait_for_friend';
+
+export interface WaitingSpot {
+  /** 1-based verification index (#01 to #18). */
+  index: number;
+  id: string;
+  zone: string;
+  buildingId: string | null;
+  inBuilding: boolean;
+  spotType: WaitingSpotType;
+  label: string;
+  position: Point2D;
+  /** Closest graph node ID for Phase 3+ agent dwell attachment. */
+  nearestNodeId: string;
+  locationDescription: string;
+}
+
+export type PathType = 'main' | 'shortcut';
+
+export type GraphNodeKind = 'junction' | 'corridor' | 'entrance' | 'gazebo_anchor';
+
+export interface GraphNode {
+  id: string;
+  x: number;
+  y: number;
+  kind: GraphNodeKind;
+  zoneId?: string;
+}
+
+export interface GraphEdge {
+  id: string;
+  from: string;
+  to: string;
+  pathType: PathType;
+  /** Optional intermediate control points for curved or bent footpaths. */
+  waypoints?: Point2D[];
+}
+
+export interface GraphAdjacencyEntry {
+  edgeId: string;
+  targetNodeId: string;
+  pathType: PathType;
+  length: number;
+}
+
+export interface CampusGraph {
+  nodes: Record<string, GraphNode>;
+  edges: GraphEdge[];
+  adjacency: Record<string, GraphAdjacencyEntry[]>;
+}
+
+export interface TreeCluster {
+  id: string;
+  cx: number;
+  cy: number;
+  blobs: Array<{ dx: number; dy: number; r: number }>;
+}
+
+export type FacultyBlockId = 'B1' | 'B2' | 'B3' | 'B4' | 'B5' | 'B6';
+
+export type ResidentialCollegeId = 'BOYS_COLLEGE' | 'GIRLS_COLLEGE';
+
+export type AgentPathPreference = 'main' | 'shortcut';
+
+export type AgentStatus =
+  | 'walking'
+  | 'waiting_for_class'
+  | 'in_class'
+  | 'dwelling';
+
+export type DestinationIntent = 'class' | 'cafe' | 'residential_gazebo';
+
+export type AgentActivityLabel =
+  | 'Walking to Class'
+  | 'Waiting at Gazebo'
+  | 'In Class'
+  | 'Walking to Cafe'
+  | 'At Cafe'
+  | 'Walking to College'
+  | 'At Residential College'
+  | 'Walking to Gazebo';
+
+export interface AgentRouteLeg {
+  edgeId: string;
+  fromNodeId: string;
+  toNodeId: string;
+  pathType: PathType;
+  /** Pre-sampled smooth points along the edge (including curved waypoints). */
+  points: Point2D[];
+  /** Cumulative distances along `points` for constant-speed interpolation. */
+  cumulativeDistances: number[];
+  totalLength: number;
+}
+
+export interface StudentAgent {
+  id: string;
+  assignedFaculty: FacultyBlockId;
+  originCollege: ResidentialCollegeId;
+  /** Seeded preference: Main (Yellow) vs Shortcut (Green). */
+  pathPreference: AgentPathPreference;
+  /** Seeded daily class count (2 to 5 classes). */
+  numberOfClasses: number;
+  /** Classes completed so far in the current run. */
+  classesAttended: number;
+  /** Seeded timing profile for dwell and class cooldown durations. */
+  seededDwellMin: number;
+  seededDwellMax: number;
+  seededClassDuration: number;
+  /** Internal pure PRNG state for deterministic per-agent transitions. */
+  rngState: number;
+  status: AgentStatus;
+  /** True while inside a faculty building during class cooldown. */
+  isHiddenInBuilding: boolean;
+  /** Human-readable current activity shown in Card 1 and Inspector. */
+  currentActivity: AgentActivityLabel;
+  /** Intended activity driving arrival behavior. */
+  destinationIntent: DestinationIntent;
+  /** Current world position along the footpath graph. */
+  position: Point2D;
+  /** Heading angle in radians for subtle directional cues. */
+  headingRad: number;
+  /** Current node when resting or starting a leg. */
+  currentNodeId: string;
+  /** Target zone ID the agent is currently heading toward or resting at. */
+  targetZoneId: string;
+  targetZoneLabel: string;
+  /** Remaining ordered legs of the active route. */
+  routeLegs: AgentRouteLeg[];
+  /** Active leg index inside `routeLegs`. */
+  legIndex: number;
+  /** Distance traveled along the active leg in world pixels. */
+  legDistance: number;
+  /** Walking speed in world pixels per second. */
+  speed: number;
+  /** Remaining dwell / wait / class cooldown timer in seconds. */
+  stateTimer: number;
+  /** Active footpath type currently being walked. */
+  currentPathType: PathType;
+  /** Counter of completed trips. */
+  tripsCompleted: number;
+  /** Recent routine milestones for expanded Agent Profile Library view. */
+  recentHistory: string[];
+}
+
+export type InspectableEntity =
+  | { type: 'building'; id: string }
+  | { type: 'spot'; id: string }
+  | { type: 'agent'; id: string };
+
+/**
+ * Time-slot scenario presets with balanced 100% activity probabilities.
+ */
+export type ScenarioTimeSlot = 'morning_rush' | 'midday_evening' | 'night';
+
+export interface ScenarioPresetConfig {
+  id: ScenarioTimeSlot;
+  label: string;
+  shortLabel: string;
+  classPct: number;
+  cafePct: number;
+  residentialPct: number;
+  residentialLabel: string;
+}
+
+export interface PhaseModuleContracts {
+  movementSystemReady: true;
+  seededBehaviourReady: true;
+  gatheringDetectorReady: false;
+  dispenserManagerReady: false;
+  predictionCalculatorReady: false;
+}
