@@ -17,12 +17,16 @@ import {
   MAX_AGENTS_PER_BLOCK,
   getAgentRemainingRoutePoints,
 } from '../systems/movementSystem';
-import { GatheringRippleLayer } from '../systems/visualisationSystem';
+import {
+  GatheringRippleLayer,
+  VerifyDetectionRingsLayer,
+} from '../systems/visualisationSystem';
 import type {
   ActiveGatheringRipple,
   CampusBuilding,
   FacultyBlockId,
   InspectableEntity,
+  MonitoredLocation,
   StudentAgent,
   WaitingSpot,
 } from '../types/campus';
@@ -43,6 +47,7 @@ interface CampusMapCanvasProps {
   agents: StudentAgent[];
   agentCountsByBlock: Record<FacultyBlockId, number>;
   activeRipples: ActiveGatheringRipple[];
+  monitoredLocations: readonly MonitoredLocation[];
   onAddAgent: (blockId: FacultyBlockId) => void;
   onRemoveAgent: (blockId: FacultyBlockId) => void;
 }
@@ -132,6 +137,7 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
   agents,
   agentCountsByBlock,
   activeRipples,
+  monitoredLocations,
   onAddAgent,
   onRemoveAgent,
 }) => {
@@ -773,9 +779,10 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
             ))}
           </g>
 
-          {/* LAYER 6: Verification Mode Graph Junctions Overlay */}
+          {/* LAYER 6: Verification Mode Graph Junctions & Detection Radius Audit Rings */}
           {verifyMode && (
             <g className="pointer-events-none">
+              <VerifyDetectionRingsLayer monitoredLocations={monitoredLocations} />
               {graphNodeList.map((node) => {
                 const fill =
                   node.kind === 'junction'

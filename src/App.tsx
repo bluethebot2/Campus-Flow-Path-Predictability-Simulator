@@ -6,6 +6,8 @@ import {
 import { MapOverlayHUD } from './components/MapOverlayHUD';
 import { MAP_WORLD_HEIGHT, MAP_WORLD_WIDTH } from './data/campusGraph';
 import {
+  GATHERING_CONFIG,
+  MONITORED_LOCATIONS,
   createGatheringDetectorState,
   observeGatherings,
 } from './systems/gatheringDetector';
@@ -27,18 +29,26 @@ import type {
   StudentAgent,
 } from './types/campus';
 
-const DEFAULT_CAMERA: CameraState = {
-  x: 0,
-  y: 0,
-  scale: 1,
-};
+/**
+ * Gentle leftward camera offset when Card 2 is open on the right, keeping
+ * the Cafe, Boys'/Girls' Residential Colleges, and eastern Wait for Friend pins clearly visible.
+ */
+const RIGHT_CARD_OPEN_SHIFT_X = -112;
+
+const MONITORED_JUNCTION_COUNT = MONITORED_LOCATIONS.filter(
+  (loc) => loc.kind === 'junction',
+).length;
 
 export default function App() {
-  const [camera, setCamera] = useState<CameraState>(DEFAULT_CAMERA);
   const [showLabels, setShowLabels] = useState(false);
   const [verifyMode, setVerifyMode] = useState(false);
   const [leftCardOpen, setLeftCardOpen] = useState(true);
   const [rightCardOpen, setRightCardOpen] = useState(true);
+  const [camera, setCamera] = useState<CameraState>({
+    x: RIGHT_CARD_OPEN_SHIFT_X,
+    y: 0,
+    scale: 1,
+  });
   const [selectedEntity, setSelectedEntity] = useState<InspectableEntity | null>(
     null,
   );
@@ -108,6 +118,17 @@ export default function App() {
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
   }, [isPlaying, simSpeed, activeScenario]);
+
+  const handleToggleRightCard = useCallback(() => {
+    setRightCardOpen((wasOpen) => {
+      const nextOpen = !wasOpen;
+      setCamera((prev) => ({
+        ...prev,
+        x: prev.x + (nextOpen ? RIGHT_CARD_OPEN_SHIFT_X : -RIGHT_CARD_OPEN_SHIFT_X),
+      }));
+      return nextOpen;
+    });
+  }, []);
 
   const handleApplyMasterSeed = useCallback((nextSeed: string) => {
     const cleaned = nextSeed.trim() || DEFAULT_MASTER_SEED;
@@ -179,18 +200,27 @@ export default function App() {
   const handleFocusPoint = useCallback(
     (worldX: number, worldY: number, targetScale = 1.4) => {
       const clampedScale = Math.min(2.8, Math.max(0.85, targetScale));
+      // Center focused targets in the unobstructed viewport between open side cards
+      const viewportCenterX =
+        MAP_WORLD_WIDTH / 2 +
+        (leftCardOpen ? 95 : 0) -
+        (rightCardOpen ? 95 : 0);
       setCamera({
         scale: clampedScale,
-        x: MAP_WORLD_WIDTH / 2 - worldX * clampedScale,
+        x: viewportCenterX - worldX * clampedScale,
         y: MAP_WORLD_HEIGHT / 2 - worldY * clampedScale,
       });
     },
-    [],
+    [leftCardOpen, rightCardOpen],
   );
 
   const handleResetView = useCallback(() => {
-    setCamera(DEFAULT_CAMERA);
-  }, []);
+    setCamera({
+      x: rightCardOpen ? RIGHT_CARD_OPEN_SHIFT_X : 0,
+      y: 0,
+      scale: 1,
+    });
+  }, [rightCardOpen]);
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#09101B]">
@@ -204,6 +234,7 @@ export default function App() {
         agents={agents}
         agentCountsByBlock={agentCountsByBlock}
         activeRipples={gatheringSnapshot.activeRipples}
+        monitoredLocations={MONITORED_LOCATIONS}
         onAddAgent={handleAddAgent}
         onRemoveAgent={handleRemoveAgent}
       />
@@ -217,7 +248,7 @@ export default function App() {
         leftCardOpen={leftCardOpen}
         onToggleLeftCard={() => setLeftCardOpen((prev) => !prev)}
         rightCardOpen={rightCardOpen}
-        onToggleRightCard={() => setRightCardOpen((prev) => !prev)}
+        onToggleRightCard={handleToggleRightCard}
         selectedEntity={selectedEntity}
         onSelectEntity={setSelectedEntity}
         onFocusPoint={handleFocusPoint}
@@ -227,6 +258,8 @@ export default function App() {
         agents={agents}
         agentCountsByBlock={agentCountsByBlock}
         gatheringSnapshot={gatheringSnapshot}
+        monitoredJunctionCount={MONITORED_JUNCTION_COUNT}
+        zoneRollingWindowSeconds={GATHERING_CONFIG.zoneEntryRollingWindowSeconds}
         isPlaying={isPlaying}
         onTogglePlay={() => setIsPlaying((prev) => !prev)}
         simSpeed={simSpeed}

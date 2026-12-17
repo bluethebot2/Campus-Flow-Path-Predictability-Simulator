@@ -247,6 +247,11 @@ export interface SpotGatheringMetrics {
 export interface ZoneGatheringMetrics {
   zoneId: string;
   zoneName: string;
+  /** Cumulative unique zone entries (strictly once per zone entry, never summing spot circles). */
+  totalEntries: number;
+  /** Unique zone entries within the rolling observation window (e.g. 60s) for steady Phase 8 demand math. */
+  recentEntries: number;
+  /** Alias for totalEntries preserved for clean readability. */
   passThroughCount: number;
   peakDwellCount: number;
   currentCount: number;
@@ -274,7 +279,10 @@ export interface GatheringSnapshot {
   spots: Record<string, SpotGatheringMetrics>;
   zones: Record<string, ZoneGatheringMetrics>;
   activeRipples: ActiveGatheringRipple[];
+  /** Sum of unique campus zone entries across all 12 zones (never sums overlapping spot circles). */
   totalPassThroughs: number;
+  /** Sum of rolling-window recent unique zone entries across all 12 zones. */
+  totalZoneRecentEntries: number;
   maxPeakDwell: number;
   yellowCount: number;
   redCount: number;

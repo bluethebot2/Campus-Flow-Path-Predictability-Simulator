@@ -63,6 +63,8 @@ interface MapOverlayHUDProps {
   agents: StudentAgent[];
   agentCountsByBlock: Record<FacultyBlockId, number>;
   gatheringSnapshot: GatheringSnapshot;
+  monitoredJunctionCount: number;
+  zoneRollingWindowSeconds: number;
   isPlaying: boolean;
   onTogglePlay: () => void;
   simSpeed: 1 | 2;
@@ -104,6 +106,8 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
   agents,
   agentCountsByBlock,
   gatheringSnapshot,
+  monitoredJunctionCount,
+  zoneRollingWindowSeconds,
   isPlaying,
   onTogglePlay,
   simSpeed,
@@ -152,6 +156,19 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
   const totalGraphNodes = Object.keys(CAMPUS_GRAPH.nodes).length;
   const mainEdgeCount = CAMPUS_GRAPH.edges.filter((e) => e.pathType === 'main').length;
   const shortcutEdgeCount = CAMPUS_GRAPH.edges.filter((e) => e.pathType === 'shortcut').length;
+
+  const topActiveZones = Object.values(gatheringSnapshot.zones)
+    .filter((z) => z.totalEntries > 0)
+    .sort((a, b) => {
+      if (b.recentEntries !== a.recentEntries) {
+        return b.recentEntries - a.recentEntries;
+      }
+      if (b.totalEntries !== a.totalEntries) {
+        return b.totalEntries - a.totalEntries;
+      }
+      return b.peakDwellCount - a.peakDwellCount;
+    })
+    .slice(0, 4);
 
   const stepSpot = (direction: -1 | 1) => {
     const currentIndex = selectedSpot ? selectedSpot.index - 1 : -1;
@@ -702,15 +719,15 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
           )}
         </aside>
 
-        {/* CARD 2 (RIGHT): Live Gathering Hotspots (Phases 5–6) & Calculator Inputs (Phase 8) */}
+        {/* CARD 2 (RIGHT): Slimmer Translucent Panel for Zone Inputs & Live Ripples */}
         <aside className="pointer-events-auto flex flex-col max-h-[calc(100vh-14.5rem)] items-end">
           {rightCardOpen ? (
-            <div className="hud-glass flex w-[300px] sm:w-[318px] flex-col rounded-xl overflow-hidden max-h-[calc(100vh-14.5rem)]">
-              <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-3 shrink-0">
+            <div className="hud-glass-translucent flex w-[256px] sm:w-[272px] flex-col rounded-xl overflow-hidden max-h-[calc(100vh-14.5rem)]">
+              <div className="flex items-center justify-between border-b border-slate-800/75 px-3.5 py-2.5 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <TrendingUp className="h-4 w-4 text-emerald-400 shrink-0" />
-                  <h2 className="truncate text-sm font-semibold text-slate-100">
-                    Flow Calculator &amp; Hotspots
+                  <h2 className="truncate text-[13px] font-semibold text-slate-100">
+                    Flow &amp; Hotspots
                   </h2>
                 </div>
                 <button
@@ -724,39 +741,92 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
                 </button>
               </div>
 
-              <div className="hud-scroll flex-1 overflow-y-auto px-4 py-3.5 space-y-4">
-                {/* Observed Inputs feeding Phase 8 Prediction Calculator */}
+              <div className="hud-scroll flex-1 overflow-y-auto px-3.5 py-3 space-y-3.5">
+                {/* Observed Zone-Level Inputs feeding Phase 8 Prediction Calculator */}
                 <section className="space-y-2">
                   <div className="flex items-baseline justify-between gap-2">
                     <h3 className="text-xs font-semibold text-slate-200">
                       Observed Flow Inputs
                     </h3>
-                    <span className="text-[11px] text-slate-500">
-                      Calc in Phase 8
+                    <span className="text-[10.5px] text-slate-500">
+                      Phase 8 Ready
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5 text-xs">
-                    <div className="rounded-lg border border-slate-800/80 bg-slate-950/50 px-3 py-2">
-                      <div className="text-[11px] text-slate-400">Pass-Throughs</div>
-                      <div className="mt-0.5 font-mono text-sm font-semibold text-sky-300 tabular-nums">
-                        {gatheringSnapshot.totalPassThroughs}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-lg border border-slate-800/75 bg-slate-950/45 px-2.5 py-1.5">
+                      <div className="text-[10.5px] text-slate-400">Zone Entries</div>
+                      <div className="mt-0.5 flex items-baseline gap-1.5 font-mono tabular-nums">
+                        <span className="text-sm font-semibold text-sky-300">
+                          {gatheringSnapshot.totalPassThroughs}
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          ({gatheringSnapshot.totalZoneRecentEntries}/{zoneRollingWindowSeconds}s)
+                        </span>
                       </div>
                     </div>
-                    <div className="rounded-lg border border-slate-800/80 bg-slate-950/50 px-3 py-2">
-                      <div className="text-[11px] text-slate-400">Peak Dwell</div>
+                    <div className="rounded-lg border border-slate-800/75 bg-slate-950/45 px-2.5 py-1.5">
+                      <div className="text-[10.5px] text-slate-400">Peak Dwell</div>
                       <div className="mt-0.5 font-mono text-sm font-semibold text-amber-300 tabular-nums">
                         {gatheringSnapshot.maxPeakDwell}
                       </div>
                     </div>
                   </div>
+
+                  {/* Compact Top Active Zones (unique zone entries: recent / total) */}
+                  <div className="space-y-1 pt-0.5">
+                    <div className="flex items-baseline justify-between text-[10.5px]">
+                      <span className="font-medium text-slate-300">Top Active Zones</span>
+                      <span className="font-mono text-slate-500 tabular-nums">
+                        {zoneRollingWindowSeconds}s · Total
+                      </span>
+                    </div>
+                    {topActiveZones.length === 0 ? (
+                      <div className="text-[10.5px] text-slate-500">
+                        Observing unique campus zone entries…
+                      </div>
+                    ) : (
+                      <div className="space-y-0.5">
+                        {topActiveZones.map((zone) => {
+                          const bldg = CAMPUS_BUILDINGS.find(
+                            (b) => b.id === zone.zoneId,
+                          );
+                          return (
+                            <button
+                              key={`zone-${zone.zoneId}`}
+                              type="button"
+                              onClick={() => {
+                                onSelectEntity({ type: 'building', id: zone.zoneId });
+                                if (bldg) {
+                                  onFocusPoint(
+                                    bldg.labelAnchor.x,
+                                    bldg.labelAnchor.y,
+                                    Math.max(zoomScale, 1.25),
+                                  );
+                                }
+                              }}
+                              className="flex w-full items-center justify-between gap-2 rounded-md px-1.5 py-1 text-left text-[11px] text-slate-300 hover:bg-slate-800/55 transition-colors cursor-pointer"
+                            >
+                              <span className="truncate">{zone.zoneName}</span>
+                              <span className="font-mono text-slate-400 tabular-nums shrink-0">
+                                <span className="text-sky-300">{zone.recentEntries}</span>
+                                <span className="text-slate-600"> · </span>
+                                {zone.totalEntries}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </section>
 
-                <div className="h-px bg-slate-800/80" />
+                <div className="h-px bg-slate-800/75" />
 
                 {/* Phase 5–6 Live Yellow / Red Ripple Hotspot List */}
                 <section>
                   <HotspotRippleListPanel
                     snapshot={gatheringSnapshot}
+                    monitoredJunctionCount={monitoredJunctionCount}
                     onFocusHotspot={({ locationId, kind, x, y }) => {
                       if (kind === 'waiting_spot') {
                         onSelectEntity({ type: 'spot', id: locationId });
@@ -766,9 +836,9 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
                   />
                 </section>
 
-                <div className="flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-[11px] text-slate-500">
+                <div className="flex items-center justify-between border-t border-slate-800/75 pt-2 text-[10.5px] text-slate-500">
                   <span>Active Seed</span>
-                  <span className="font-mono text-slate-400 tabular-nums truncate max-w-[140px]">
+                  <span className="font-mono text-slate-400 tabular-nums truncate max-w-[130px]">
                     {masterSeed}
                   </span>
                 </div>
@@ -778,12 +848,12 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
             <button
               type="button"
               onClick={onToggleRightCard}
-              className="hud-glass flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-600 transition-colors cursor-pointer"
+              className="hud-glass-translucent flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-600 transition-colors cursor-pointer"
               title="Expand Flow Calculator and Hotspots panel"
             >
               <ChevronLeft className="h-3.5 w-3.5 text-slate-400" />
               <TrendingUp className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="whitespace-nowrap">Calculator &amp; Hotspots</span>
+              <span className="whitespace-nowrap">Flow &amp; Hotspots</span>
               {gatheringSnapshot.activeRipples.length > 0 && (
                 <span
                   className={`font-mono text-[11px] tabular-nums ${
@@ -850,12 +920,20 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
               <span>Bottleneck Ripple (High)</span>
             </li>
             {verifyMode && (
-              <li className="flex items-center gap-2.5 pt-1 border-t border-slate-800/80 text-sky-300">
-                <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
-                  <span className="h-2 w-2 rounded-full bg-sky-400" />
-                </span>
-                <span>Graph Junction Node</span>
-              </li>
+              <>
+                <li className="flex items-center gap-2.5 pt-1 border-t border-slate-800/80 text-sky-300">
+                  <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
+                    <span className="h-2 w-2 rounded-full bg-sky-400" />
+                  </span>
+                  <span>Graph Junction Node</span>
+                </li>
+                <li className="flex items-center gap-2.5 text-slate-300">
+                  <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
+                    <span className="h-3 w-3 rounded-full border border-dashed border-amber-300/80" />
+                  </span>
+                  <span>Detection Radius Ring</span>
+                </li>
+              </>
             )}
           </ul>
         </div>
@@ -1024,6 +1102,22 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
                   <p className="mt-1 text-xs leading-relaxed text-slate-300">
                     {selectedBuilding.description}
                   </p>
+                  {(() => {
+                    const zoneStats = gatheringSnapshot.zones[selectedBuilding.id];
+                    if (!zoneStats) return null;
+                    return (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                        <span>
+                          entries: <span className="text-sky-300">{zoneStats.totalEntries}</span>
+                        </span>
+                        <span>
+                          recent ({zoneRollingWindowSeconds}s):{' '}
+                          <span className="text-slate-200">{zoneStats.recentEntries}</span>
+                        </span>
+                        <span>peak dwell: {zoneStats.peakDwellCount}</span>
+                      </div>
+                    );
+                  })()}
 
                   {/* Phase 3.2: Inline (+)/(−) controls ONLY for eligible faculty blocks B1–B6 */}
                   {isEligibleFacultyBlock(selectedBuilding.id) && (() => {
@@ -1111,8 +1205,9 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
                   Layout Verification Overlay Active
                 </div>
                 <div className="font-mono text-[11px] text-slate-400 tabular-nums">
-                  {CAMPUS_BUILDINGS.length} Zones · {WAITING_SPOTS.length} Pins (14 In / 4 Out) ·{' '}
-                  {totalGraphNodes} Nodes · {mainEdgeCount} Main / {shortcutEdgeCount} Shortcut
+                  {CAMPUS_BUILDINGS.length} Zones · {WAITING_SPOTS.length} Pins +{' '}
+                  {monitoredJunctionCount} Junctions · {totalGraphNodes} Nodes ·{' '}
+                  {mainEdgeCount} Main / {shortcutEdgeCount} Shortcut
                 </div>
               </div>
               <button
