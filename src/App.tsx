@@ -6,6 +6,10 @@ import {
 import { MapOverlayHUD } from './components/MapOverlayHUD';
 import { MAP_WORLD_HEIGHT, MAP_WORLD_WIDTH } from './data/campusGraph';
 import {
+  createGatheringDetectorState,
+  observeGatherings,
+} from './systems/gatheringDetector';
+import {
   DEFAULT_MASTER_SEED,
   createInitialTestAgents,
   getAgentCountsByBlock,
@@ -17,6 +21,7 @@ import {
 import { deriveNextSeedString } from './systems/seededRandom';
 import type {
   FacultyBlockId,
+  GatheringSnapshot,
   InspectableEntity,
   ScenarioTimeSlot,
   StudentAgent,
@@ -43,22 +48,32 @@ export default function App() {
   const [activeScenario, setActiveScenario] =
     useState<ScenarioTimeSlot>('morning_rush');
 
-  // Phase 2, 3, 3.2 & 4 Movement & Seeded Behaviour state
+  // Phase 2, 3, 3.2 & 4 Movement System state
   const initialSpawn = useMemo(
     () => createInitialTestAgents(DEFAULT_MASTER_SEED),
     [],
   );
   const [agents, setAgents] = useState<StudentAgent[]>(initialSpawn.agents);
+  const agentsRef = useRef<StudentAgent[]>(initialSpawn.agents);
   const nextAgentIdRef = useRef<number>(initialSpawn.nextIdCounter);
   const [isPlaying, setIsPlaying] = useState(true);
   const [simSpeed, setSimSpeed] = useState<1 | 2>(1);
+
+  // Phase 5: Decoupled Gathering Detector state (strictly separate from Movement)
+  const gatheringDetectorRef = useRef(createGatheringDetectorState());
+  const [gatheringSnapshot, setGatheringSnapshot] = useState<GatheringSnapshot>(
+    () => gatheringDetectorRef.current.snapshot,
+  );
 
   const agentCountsByBlock = useMemo(
     () => getAgentCountsByBlock(agents),
     [agents],
   );
 
-  // Continuous Movement & Routine Loop driven by activeScenario
+  // Decoupled simulation loop:
+  //   1. Movement System steps agent coordinates & routines
+  //   2. Gathering Detector observes resulting positions independently
+  //   3. Visualisation System reacts to the emitted GatheringSnapshot
   useEffect(() => {
     if (!isPlaying) return;
 
@@ -68,10 +83,25 @@ export default function App() {
     const tick = (now: number) => {
       const rawDt = (now - lastTimestamp) / 1000;
       lastTimestamp = now;
-      const clampedDt = Math.min(0.05, Math.max(0, rawDt));
-      setAgents((prev) =>
-        stepMovementSystem(prev, clampedDt * simSpeed, activeScenario),
+      const dt = Math.min(0.05, Math.max(0, rawDt)) * simSpeed;
+
+      // Step 1: Movement System
+      const nextAgents = stepMovementSystem(
+        agentsRef.current,
+        dt,
+        activeScenario,
       );
+      agentsRef.current = nextAgents;
+      setAgents(nextAgents);
+
+      // Step 2: Gathering Detector (decoupled observer)
+      const nextSnapshot = observeGatherings(
+        gatheringDetectorRef.current,
+        nextAgents,
+        dt,
+      );
+      setGatheringSnapshot(nextSnapshot);
+
       rafId = window.requestAnimationFrame(tick);
     };
 
@@ -82,11 +112,17 @@ export default function App() {
   const handleApplyMasterSeed = useCallback((nextSeed: string) => {
     const cleaned = nextSeed.trim() || DEFAULT_MASTER_SEED;
     setMasterSeed(cleaned);
-    setAgents((prev) => {
-      const rebuilt = rebuildRosterForSeed(prev, cleaned);
-      nextAgentIdRef.current = rebuilt.nextIdCounter;
-      return rebuilt.agents;
-    });
+
+    const rebuilt = rebuildRosterForSeed(agentsRef.current, cleaned);
+    agentsRef.current = rebuilt.agents;
+    nextAgentIdRef.current = rebuilt.nextIdCounter;
+    setAgents(rebuilt.agents);
+
+    // Reset Gathering Detector cleanly for reproducible seed runs
+    const freshDetector = createGatheringDetectorState();
+    gatheringDetectorRef.current = freshDetector;
+    setGatheringSnapshot(freshDetector.snapshot);
+
     setSelectedEntity((current) =>
       current?.type === 'agent' ? null : current,
     );
@@ -99,32 +135,30 @@ export default function App() {
 
   const handleAddAgent = useCallback(
     (blockId: FacultyBlockId) => {
-      setAgents((prev) => {
-        const result = spawnAgentForBlock(
-          prev,
-          blockId,
-          nextAgentIdRef.current,
-          masterSeed,
-        );
-        nextAgentIdRef.current = result.nextIdCounter;
-        return result.agents;
-      });
+      const result = spawnAgentForBlock(
+        agentsRef.current,
+        blockId,
+        nextAgentIdRef.current,
+        masterSeed,
+      );
+      agentsRef.current = result.agents;
+      nextAgentIdRef.current = result.nextIdCounter;
+      setAgents(result.agents);
     },
     [masterSeed],
   );
 
   const handleRemoveAgent = useCallback((blockId: FacultyBlockId) => {
-    setAgents((prev) => {
-      const result = removeAgentFromBlock(prev, blockId);
-      if (result.removedAgentId) {
-        setSelectedEntity((current) =>
-          current?.type === 'agent' && current.id === result.removedAgentId
-            ? null
-            : current,
-        );
-      }
-      return result.agents;
-    });
+    const result = removeAgentFromBlock(agentsRef.current, blockId);
+    agentsRef.current = result.agents;
+    setAgents(result.agents);
+    if (result.removedAgentId) {
+      setSelectedEntity((current) =>
+        current?.type === 'agent' && current.id === result.removedAgentId
+          ? null
+          : current,
+      );
+    }
   }, []);
 
   const zoomAroundCenter = useCallback((factor: number) => {
@@ -169,6 +203,7 @@ export default function App() {
         onSelectEntity={setSelectedEntity}
         agents={agents}
         agentCountsByBlock={agentCountsByBlock}
+        activeRipples={gatheringSnapshot.activeRipples}
         onAddAgent={handleAddAgent}
         onRemoveAgent={handleRemoveAgent}
       />
@@ -191,6 +226,7 @@ export default function App() {
         onResetView={handleResetView}
         agents={agents}
         agentCountsByBlock={agentCountsByBlock}
+        gatheringSnapshot={gatheringSnapshot}
         isPlaying={isPlaying}
         onTogglePlay={() => setIsPlaying((prev) => !prev)}
         simSpeed={simSpeed}

@@ -61,3 +61,52 @@
 .hud-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(100, 130, 172, 0.65);
 }
+
+/* Phase 6 Visualisation System: concentric gathering ripples (gelombang) */
+@keyframes ripple-expand-yellow {
+  0% {
+    transform: scale(0.32);
+    opacity: 0.78;
+  }
+  70% {
+    opacity: 0.34;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+@keyframes ripple-expand-red {
+  0% {
+    transform: scale(0.3);
+    opacity: 0.92;
+  }
+  65% {
+    opacity: 0.42;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+.ripple-ring-yellow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ripple-expand-yellow 2.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.ripple-ring-red {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ripple-expand-red 1.25s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ripple-ring-yellow,
+  .ripple-ring-red {
+    animation: none;
+    opacity: 0.5;
+  }
+}

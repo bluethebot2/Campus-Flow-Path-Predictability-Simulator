@@ -17,7 +17,9 @@ import {
   MAX_AGENTS_PER_BLOCK,
   getAgentRemainingRoutePoints,
 } from '../systems/movementSystem';
+import { GatheringRippleLayer } from '../systems/visualisationSystem';
 import type {
+  ActiveGatheringRipple,
   CampusBuilding,
   FacultyBlockId,
   InspectableEntity,
@@ -40,6 +42,7 @@ interface CampusMapCanvasProps {
   onSelectEntity: (entity: InspectableEntity | null) => void;
   agents: StudentAgent[];
   agentCountsByBlock: Record<FacultyBlockId, number>;
+  activeRipples: ActiveGatheringRipple[];
   onAddAgent: (blockId: FacultyBlockId) => void;
   onRemoveAgent: (blockId: FacultyBlockId) => void;
 }
@@ -128,6 +131,7 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
   onSelectEntity,
   agents,
   agentCountsByBlock,
+  activeRipples,
   onAddAgent,
   onRemoveAgent,
 }) => {
@@ -796,6 +800,9 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
               })}
             </g>
           )}
+
+          {/* LAYER 6.5: Phase 6 Visualisation System — Localized Concentric Ripples (Yellow / Red) */}
+          <GatheringRippleLayer activeRipples={activeRipples} />
 
           {/* LAYER 7: All 18 Verified Waiting Pinpoints */}
           <g>{WAITING_SPOTS.map(renderSpotMarker)}</g>

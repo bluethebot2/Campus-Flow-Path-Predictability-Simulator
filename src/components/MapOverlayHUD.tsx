@@ -35,8 +35,10 @@ import {
   SCENARIO_PRESET_LIST,
   isEligibleFacultyBlock,
 } from '../systems/movementSystem';
+import { HotspotRippleListPanel } from '../systems/visualisationSystem';
 import type {
   FacultyBlockId,
+  GatheringSnapshot,
   InspectableEntity,
   ScenarioTimeSlot,
   StudentAgent,
@@ -60,6 +62,7 @@ interface MapOverlayHUDProps {
   onResetView: () => void;
   agents: StudentAgent[];
   agentCountsByBlock: Record<FacultyBlockId, number>;
+  gatheringSnapshot: GatheringSnapshot;
   isPlaying: boolean;
   onTogglePlay: () => void;
   simSpeed: 1 | 2;
@@ -100,6 +103,7 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
   onResetView,
   agents,
   agentCountsByBlock,
+  gatheringSnapshot,
   isPlaying,
   onTogglePlay,
   simSpeed,
@@ -698,11 +702,11 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
           )}
         </aside>
 
-        {/* CARD 2 (RIGHT): Placeholder for Prediction Calculator & Yellow/Red Ripple Hotspot List */}
+        {/* CARD 2 (RIGHT): Live Gathering Hotspots (Phases 5–6) & Calculator Inputs (Phase 8) */}
         <aside className="pointer-events-auto flex flex-col max-h-[calc(100vh-14.5rem)] items-end">
           {rightCardOpen ? (
-            <div className="hud-glass flex w-[288px] sm:w-[304px] flex-col rounded-xl overflow-hidden">
-              <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-3">
+            <div className="hud-glass flex w-[300px] sm:w-[318px] flex-col rounded-xl overflow-hidden max-h-[calc(100vh-14.5rem)]">
+              <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-3 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <TrendingUp className="h-4 w-4 text-emerald-400 shrink-0" />
                   <h2 className="truncate text-sm font-semibold text-slate-100">
@@ -721,55 +725,53 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
               </div>
 
               <div className="hud-scroll flex-1 overflow-y-auto px-4 py-3.5 space-y-4">
-                {/* Prediction Calculator Placeholder */}
+                {/* Observed Inputs feeding Phase 8 Prediction Calculator */}
                 <section className="space-y-2">
                   <div className="flex items-baseline justify-between gap-2">
                     <h3 className="text-xs font-semibold text-slate-200">
-                      Prediction Calculator
+                      Observed Flow Inputs
                     </h3>
-                    <span className="text-[11px] text-slate-500">Phase 8</span>
+                    <span className="text-[11px] text-slate-500">
+                      Calc in Phase 8
+                    </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5 text-xs">
                     <div className="rounded-lg border border-slate-800/80 bg-slate-950/50 px-3 py-2">
-                      <div className="text-[11px] text-slate-400">Pass-Through</div>
-                      <div className="mt-0.5 font-mono text-sm font-medium text-slate-500 tabular-nums">
-                        —
+                      <div className="text-[11px] text-slate-400">Pass-Throughs</div>
+                      <div className="mt-0.5 font-mono text-sm font-semibold text-sky-300 tabular-nums">
+                        {gatheringSnapshot.totalPassThroughs}
                       </div>
                     </div>
                     <div className="rounded-lg border border-slate-800/80 bg-slate-950/50 px-3 py-2">
-                      <div className="text-[11px] text-slate-400">Scaled Demand</div>
-                      <div className="mt-0.5 font-mono text-sm font-medium text-slate-500 tabular-nums">
-                        —
+                      <div className="text-[11px] text-slate-400">Peak Dwell</div>
+                      <div className="mt-0.5 font-mono text-sm font-semibold text-amber-300 tabular-nums">
+                        {gatheringSnapshot.maxPeakDwell}
                       </div>
                     </div>
                   </div>
-                  <p className="text-[11px] leading-relaxed text-slate-400">
-                    Cohort scaling, refill probability, and 38-unit dispenser utilization
-                    scoring will connect in Phases 7–8.
-                  </p>
                 </section>
 
                 <div className="h-px bg-slate-800/80" />
 
-                {/* Yellow / Red Ripple Hotspot List Placeholder */}
-                <section className="space-y-2">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="text-xs font-semibold text-slate-200">
-                      Yellow / Red Ripple Hotspots
-                    </h3>
-                    <span className="text-[11px] text-slate-500">Phase 5–6</span>
-                  </div>
-                  <div className="rounded-lg border border-dashed border-slate-700/70 bg-slate-950/40 px-3 py-3 text-xs text-slate-400 leading-relaxed">
-                    No active Queue Risk or High Demand zones yet. Gathering detection and
-                    Yellow / Red corridor ripples activate in Phases 5–6.
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
-                    <span>Active Seed</span>
-                    <span className="font-mono text-slate-400 tabular-nums truncate max-w-[140px]">
-                      {masterSeed}
-                    </span>
-                  </div>
+                {/* Phase 5–6 Live Yellow / Red Ripple Hotspot List */}
+                <section>
+                  <HotspotRippleListPanel
+                    snapshot={gatheringSnapshot}
+                    onFocusHotspot={({ locationId, kind, x, y }) => {
+                      if (kind === 'waiting_spot') {
+                        onSelectEntity({ type: 'spot', id: locationId });
+                      }
+                      onFocusPoint(x, y, Math.max(zoomScale, 1.35));
+                    }}
+                  />
                 </section>
+
+                <div className="flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-[11px] text-slate-500">
+                  <span>Active Seed</span>
+                  <span className="font-mono text-slate-400 tabular-nums truncate max-w-[140px]">
+                    {masterSeed}
+                  </span>
+                </div>
               </div>
             </div>
           ) : (
@@ -782,6 +784,17 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
               <ChevronLeft className="h-3.5 w-3.5 text-slate-400" />
               <TrendingUp className="h-3.5 w-3.5 text-emerald-400" />
               <span className="whitespace-nowrap">Calculator &amp; Hotspots</span>
+              {gatheringSnapshot.activeRipples.length > 0 && (
+                <span
+                  className={`font-mono text-[11px] tabular-nums ${
+                    gatheringSnapshot.redCount > 0
+                      ? 'text-rose-400'
+                      : 'text-amber-300'
+                  }`}
+                >
+                  ({gatheringSnapshot.activeRipples.length})
+                </span>
+              )}
             </button>
           )}
         </aside>
@@ -823,6 +836,18 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
                 <span className="h-2.5 w-2.5 rounded-full bg-[#F43F5E] ring-2 ring-rose-400/35" />
               </span>
               <span>Common Wait for Friend</span>
+            </li>
+            <li className="flex items-center gap-2.5 pt-1 border-t border-slate-800/80">
+              <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
+                <span className="h-3 w-3 rounded-full border border-amber-400 bg-amber-400/20" />
+              </span>
+              <span>Moderate Ripple (Watch)</span>
+            </li>
+            <li className="flex items-center gap-2.5">
+              <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
+                <span className="h-3 w-3 rounded-full border border-rose-400 bg-rose-500/25" />
+              </span>
+              <span>Bottleneck Ripple (High)</span>
             </li>
             {verifyMode && (
               <li className="flex items-center gap-2.5 pt-1 border-t border-slate-800/80 text-sky-300">
@@ -936,9 +961,13 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-slate-400 tabular-nums">
                     <span>id: {selectedSpot.id}</span>
                     <span>
-                      xy: ({selectedSpot.position.x}, {selectedSpot.position.y})
+                      pass-through:{' '}
+                      {gatheringSnapshot.spots[selectedSpot.id]?.passThroughCount ?? 0}
                     </span>
-                    <span>node: {selectedSpot.nearestNodeId}</span>
+                    <span>
+                      peak dwell:{' '}
+                      {gatheringSnapshot.spots[selectedSpot.id]?.peakDwellCount ?? 0}
+                    </span>
                   </div>
                 </div>
 

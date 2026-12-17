@@ -205,10 +205,86 @@ export interface ScenarioPresetConfig {
   residentialLabel: string;
 }
 
+export type GatheringSeverity = 'none' | 'yellow' | 'red';
+
+export type MonitoredLocationKind = 'waiting_spot' | 'junction';
+
+export interface MonitoredLocation {
+  id: string;
+  label: string;
+  zoneId: string;
+  zoneName: string;
+  kind: MonitoredLocationKind;
+  position: Point2D;
+  radius: number;
+}
+
+export interface SpotGatheringMetrics {
+  locationId: string;
+  label: string;
+  zoneId: string;
+  zoneName: string;
+  kind: MonitoredLocationKind;
+  position: Point2D;
+  /** Visible agents currently within gathering radius. */
+  currentCount: number;
+  /** Agents currently dwelling/waiting within gathering radius. */
+  currentDwellCount: number;
+  /** Total distinct entry/pass-through crossings observed. */
+  passThroughCount: number;
+  /** Recent pass-through crossings inside the rolling observation window. */
+  recentPassThroughCount: number;
+  /** Peak simultaneous dwelling/waiting agents observed here. */
+  peakDwellCount: number;
+  /** Peak simultaneous total agents observed here. */
+  peakGatheringCount: number;
+  /** Active ripple severity (with smooth short hold decay). */
+  severity: GatheringSeverity;
+  /** Remaining hold timer in seconds while fading smoothly after dispersal. */
+  holdRemaining: number;
+}
+
+export interface ZoneGatheringMetrics {
+  zoneId: string;
+  zoneName: string;
+  passThroughCount: number;
+  peakDwellCount: number;
+  currentCount: number;
+  currentDwellCount: number;
+  severity: GatheringSeverity;
+}
+
+export interface ActiveGatheringRipple {
+  locationId: string;
+  label: string;
+  zoneId: string;
+  zoneName: string;
+  kind: MonitoredLocationKind;
+  position: Point2D;
+  severity: 'yellow' | 'red';
+  currentCount: number;
+  currentDwellCount: number;
+  passThroughCount: number;
+  peakDwellCount: number;
+  /** Normalized visual intensity [0.5 .. 1.0] for ring radius scaling. */
+  intensity: number;
+}
+
+export interface GatheringSnapshot {
+  spots: Record<string, SpotGatheringMetrics>;
+  zones: Record<string, ZoneGatheringMetrics>;
+  activeRipples: ActiveGatheringRipple[];
+  totalPassThroughs: number;
+  maxPeakDwell: number;
+  yellowCount: number;
+  redCount: number;
+}
+
 export interface PhaseModuleContracts {
   movementSystemReady: true;
   seededBehaviourReady: true;
-  gatheringDetectorReady: false;
+  gatheringDetectorReady: true;
+  visualisationSystemReady: true;
   dispenserManagerReady: false;
   predictionCalculatorReady: false;
 }
