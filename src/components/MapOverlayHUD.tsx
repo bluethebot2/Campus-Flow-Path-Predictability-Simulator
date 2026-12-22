@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
+  Calculator,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -29,6 +32,7 @@ import {
   CAMPUS_GRAPH,
   WAITING_SPOTS,
 } from '../data/campusGraph';
+import { CalculatorPanel } from './CalculatorPanel';
 import { DispenserManagerPanel } from './DispenserManagerPanel';
 import {
   ELIGIBLE_FACULTY_BLOCKS,
@@ -38,15 +42,24 @@ import {
   SCENARIO_PRESET_LIST,
   isEligibleFacultyBlock,
 } from '../systems/movementSystem';
+import {
+  CALCULATOR_CONFIG,
+  DEFAULT_CALCULATOR_PARAMS,
+} from '../systems/predictionCalculator';
 import { HotspotRippleListPanel } from '../systems/visualisationSystem';
 import type {
+  CalculatorParams,
+  CalculatorSnapshot,
   DispenserSnapshot,
   FacultyBlockId,
   GatheringSnapshot,
   InspectableEntity,
   ScenarioTimeSlot,
   StudentAgent,
+  SuggestedRelocation,
 } from '../types/campus';
+
+export type RightCardTab = 'calc' | 'hotspots' | 'dispensers';
 
 interface MapOverlayHUDProps {
   zoomScale: number;
@@ -60,8 +73,8 @@ interface MapOverlayHUDProps {
   onToggleLeftCard: () => void;
   rightCardOpen: boolean;
   onToggleRightCard: () => void;
-  rightCardTab: 'hotspots' | 'dispensers';
-  onChangeRightCardTab: (tab: 'hotspots' | 'dispensers') => void;
+  rightCardTab: RightCardTab;
+  onChangeRightCardTab: (tab: RightCardTab) => void;
   dispenserZoneFilter: string;
   onChangeDispenserZoneFilter: (filter: string) => void;
   dispenserSnapshot: DispenserSnapshot;
@@ -70,6 +83,10 @@ interface MapOverlayHUDProps {
   onCancelPlacement: () => void;
   onRestoreDispenserUnit: (unitId: string) => void;
   onResetAllDispensers: () => void;
+  calculatorParams: CalculatorParams;
+  onChangeCalculatorParams: (params: CalculatorParams) => void;
+  calculatorSnapshot: CalculatorSnapshot;
+  onTrySuggestedMove: (suggestion: SuggestedRelocation) => void;
   selectedEntity: InspectableEntity | null;
   onSelectEntity: (entity: InspectableEntity | null) => void;
   onFocusPoint: (x: number, y: number, targetScale?: number) => void;
@@ -125,6 +142,10 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
   onCancelPlacement,
   onRestoreDispenserUnit,
   onResetAllDispensers,
+  calculatorParams,
+  onChangeCalculatorParams,
+  calculatorSnapshot,
+  onTrySuggestedMove,
   selectedEntity,
   onSelectEntity,
   onFocusPoint,
@@ -493,6 +514,157 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
 
                 <div className="h-px bg-slate-800/80" />
 
+                {/* Phase 8: What-If Assumptions Sliders */}
+                <section className="space-y-2.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-slate-200">
+                      What-If Assumptions
+                    </h3>
+                    {calculatorParams.scaleMultiplier !==
+                      DEFAULT_CALCULATOR_PARAMS.scaleMultiplier ||
+                    Math.abs(
+                      calculatorParams.baseRefillRate -
+                        DEFAULT_CALCULATOR_PARAMS.baseRefillRate,
+                    ) > 0.001 ||
+                    Math.abs(
+                      calculatorParams.hostelPreFillRate -
+                        DEFAULT_CALCULATOR_PARAMS.hostelPreFillRate,
+                    ) > 0.001 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeCalculatorParams({
+                            ...DEFAULT_CALCULATOR_PARAMS,
+                          })
+                        }
+                        className="text-[11px] text-sky-300 hover:text-sky-200 transition-colors cursor-pointer"
+                      >
+                        Reset defaults
+                      </button>
+                    ) : (
+                      <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                        Eff. {Math.round(calculatorSnapshot.effectiveRefillRate * 100)}%
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Slider 1: Scale Multiplier (M) */}
+                  <div className="space-y-1">
+                    <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                      <label
+                        htmlFor="slider-scale-multiplier"
+                        className="text-slate-300"
+                      >
+                        Scale Multiplier (M)
+                      </label>
+                      <span className="font-mono font-semibold text-sky-300 tabular-nums">
+                        {calculatorParams.scaleMultiplier}x
+                      </span>
+                    </div>
+                    <input
+                      id="slider-scale-multiplier"
+                      type="range"
+                      min={CALCULATOR_CONFIG.sliders.scaleMultiplier.min}
+                      max={CALCULATOR_CONFIG.sliders.scaleMultiplier.max}
+                      step={CALCULATOR_CONFIG.sliders.scaleMultiplier.step}
+                      value={calculatorParams.scaleMultiplier}
+                      onChange={(e) =>
+                        onChangeCalculatorParams({
+                          ...calculatorParams,
+                          scaleMultiplier: Number(e.target.value),
+                        })
+                      }
+                      className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-800 accent-sky-400"
+                    />
+                  </div>
+
+                  {/* Slider 2: Base Refill Rate */}
+                  <div className="space-y-1">
+                    <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                      <label
+                        htmlFor="slider-base-refill"
+                        className="text-slate-300"
+                      >
+                        Base Refill Rate
+                      </label>
+                      <span className="font-mono font-semibold text-cyan-300 tabular-nums">
+                        {Math.round(calculatorParams.baseRefillRate * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      id="slider-base-refill"
+                      type="range"
+                      min={Math.round(
+                        CALCULATOR_CONFIG.sliders.baseRefillRate.min * 100,
+                      )}
+                      max={Math.round(
+                        CALCULATOR_CONFIG.sliders.baseRefillRate.max * 100,
+                      )}
+                      step={Math.round(
+                        CALCULATOR_CONFIG.sliders.baseRefillRate.step * 100,
+                      )}
+                      value={Math.round(calculatorParams.baseRefillRate * 100)}
+                      onChange={(e) =>
+                        onChangeCalculatorParams({
+                          ...calculatorParams,
+                          baseRefillRate: Number(e.target.value) / 100,
+                        })
+                      }
+                      className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-800 accent-cyan-400"
+                    />
+                  </div>
+
+                  {/* Slider 3: Hostel Pre-Fill Rate */}
+                  <div className="space-y-1">
+                    <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                      <label
+                        htmlFor="slider-hostel-prefill"
+                        className="text-slate-300"
+                      >
+                        Hostel Pre-Fill Rate
+                      </label>
+                      <span className="font-mono font-semibold text-emerald-300 tabular-nums">
+                        {Math.round(calculatorParams.hostelPreFillRate * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      id="slider-hostel-prefill"
+                      type="range"
+                      min={Math.round(
+                        CALCULATOR_CONFIG.sliders.hostelPreFillRate.min * 100,
+                      )}
+                      max={Math.round(
+                        CALCULATOR_CONFIG.sliders.hostelPreFillRate.max * 100,
+                      )}
+                      step={Math.round(
+                        CALCULATOR_CONFIG.sliders.hostelPreFillRate.step * 100,
+                      )}
+                      value={Math.round(calculatorParams.hostelPreFillRate * 100)}
+                      onChange={(e) =>
+                        onChangeCalculatorParams({
+                          ...calculatorParams,
+                          hostelPreFillRate: Number(e.target.value) / 100,
+                        })
+                      }
+                      className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-800 accent-emerald-400"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10.5px] text-slate-400 font-mono tabular-nums pt-0.5">
+                    <span>
+                      Eff. Rate:{' '}
+                      <span className="text-slate-200">
+                        {Math.round(calculatorSnapshot.effectiveRefillRate * 100)}%
+                      </span>
+                    </span>
+                    <span className="text-slate-500">
+                      Cap {calculatorSnapshot.capPerUnitPerWave}/unit/wave
+                    </span>
+                  </div>
+                </section>
+
+                <div className="h-px bg-slate-800/80" />
+
                 {/* Phase 3.2: Compact 2-Column Faculty Block Controls (B1–B6 ONLY) */}
                 <section className="space-y-2">
                   <div className="flex items-baseline justify-between gap-2">
@@ -767,41 +939,120 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
           )}
         </aside>
 
-        {/* CARD 2 (RIGHT): Slimmer Translucent Tabbed Panel (Hotspots | Dispensers) */}
+        {/* CARD 2 (RIGHT): Slimmer Translucent 3-Tab Panel (Calc | Hotspots | Units) */}
         <aside className="pointer-events-auto flex flex-col max-h-[calc(100vh-14.5rem)] items-end">
           {rightCardOpen ? (
-            <div className="hud-glass-translucent flex w-[256px] sm:w-[272px] flex-col rounded-xl overflow-hidden max-h-[calc(100vh-14.5rem)]">
-              <div className="flex items-center justify-between border-b border-slate-800/75 px-3.5 py-2.5 shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  {rightCardTab === 'dispensers' ? (
-                    <Droplets className="h-4 w-4 text-cyan-400 shrink-0" />
-                  ) : (
-                    <TrendingUp className="h-4 w-4 text-emerald-400 shrink-0" />
-                  )}
-                  <h2 className="truncate text-[13px] font-semibold text-slate-100">
-                    {rightCardTab === 'dispensers'
-                      ? 'Dispenser Manager'
-                      : 'Flow & Hotspots'}
-                  </h2>
+            <div className="hud-glass-translucent flex w-[262px] sm:w-[278px] flex-col rounded-xl overflow-hidden max-h-[calc(100vh-14.5rem)]">
+              <div className="border-b border-slate-800/75 px-3.5 py-2.5 shrink-0 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {rightCardTab === 'calc' ? (
+                      <Calculator className="h-4 w-4 text-sky-400 shrink-0" />
+                    ) : rightCardTab === 'dispensers' ? (
+                      <Droplets className="h-4 w-4 text-cyan-400 shrink-0" />
+                    ) : (
+                      <TrendingUp className="h-4 w-4 text-emerald-400 shrink-0" />
+                    )}
+                    <h2 className="truncate text-[13px] font-semibold text-slate-100">
+                      {rightCardTab === 'calc'
+                        ? 'Queue Calculator'
+                        : rightCardTab === 'dispensers'
+                          ? 'Dispenser Manager'
+                          : 'Flow & Hotspots'}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onToggleRightCard}
+                    className="rounded-md p-1 text-slate-400 hover:bg-slate-800/80 hover:text-slate-100 transition-colors cursor-pointer shrink-0"
+                    aria-label="Collapse right panel"
+                    title="Collapse panel"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={onToggleRightCard}
-                  className="rounded-md p-1 text-slate-400 hover:bg-slate-800/80 hover:text-slate-100 transition-colors cursor-pointer"
-                  aria-label="Collapse right panel"
-                  title="Collapse panel"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
+
+                {/* Persistent 1-line Live Risk Summary Strip visible across all 3 tabs */}
+                <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono tabular-nums">
+                  {calculatorSnapshot.unservedHotspotCount > 0 ||
+                  calculatorSnapshot.highQueueRiskCount > 0 ||
+                  calculatorSnapshot.watchCount > 0 ? (
+                    <div className="flex items-center gap-2 truncate">
+                      <AlertTriangle
+                        className={`h-3 w-3 shrink-0 ${
+                          calculatorSnapshot.unservedHotspotCount > 0 ||
+                          calculatorSnapshot.highQueueRiskCount > 0
+                            ? 'text-rose-400'
+                            : 'text-amber-400'
+                        }`}
+                      />
+                      {calculatorSnapshot.highQueueRiskCount > 0 && (
+                        <span className="text-rose-300 whitespace-nowrap">
+                          High {calculatorSnapshot.highQueueRiskCount}
+                        </span>
+                      )}
+                      {calculatorSnapshot.unservedHotspotCount > 0 && (
+                        <span className="text-rose-300 whitespace-nowrap">
+                          Unserved {calculatorSnapshot.unservedHotspotCount}
+                        </span>
+                      )}
+                      {calculatorSnapshot.watchCount > 0 && (
+                        <span className="text-amber-300 whitespace-nowrap">
+                          Watch {calculatorSnapshot.watchCount}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-emerald-300/90 truncate">
+                      <CheckCircle2 className="h-3 w-3 shrink-0" />
+                      <span className="font-sans text-[10.5px] truncate">
+                        All active zones smooth
+                      </span>
+                    </div>
+                  )}
+                  <span className="text-slate-500 whitespace-nowrap shrink-0">
+                    {calculatorParams.scaleMultiplier}x
+                  </span>
+                </div>
               </div>
 
-              {/* Clean 2-Tab Segmented Switcher: Hotspots | Dispensers */}
+              {/* Compact 3-Tab Segmented Switcher: Calc | Hotspots | Units */}
               <div className="px-3.5 pt-2.5 pb-1 shrink-0">
-                <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800/80 bg-slate-950/65 p-0.5">
+                <div className="grid grid-cols-3 gap-1 rounded-lg border border-slate-800/80 bg-slate-950/65 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => onChangeRightCardTab('calc')}
+                    className={`rounded-md px-1.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      rightCardTab === 'calc'
+                        ? 'bg-sky-500/20 text-sky-200'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Calc
+                    {(calculatorSnapshot.unservedHotspotCount +
+                      calculatorSnapshot.highQueueRiskCount >
+                      0 ||
+                      calculatorSnapshot.watchCount > 0) && (
+                      <span
+                        className={`ml-1 font-mono text-[10px] tabular-nums ${
+                          calculatorSnapshot.unservedHotspotCount +
+                            calculatorSnapshot.highQueueRiskCount >
+                          0
+                            ? 'text-rose-300'
+                            : 'text-amber-300'
+                        }`}
+                      >
+                        {calculatorSnapshot.unservedHotspotCount +
+                          calculatorSnapshot.highQueueRiskCount +
+                          calculatorSnapshot.watchCount}
+                      </span>
+                    )}
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => onChangeRightCardTab('hotspots')}
-                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`rounded-md px-1.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       rightCardTab === 'hotspots'
                         ? 'bg-emerald-500/18 text-emerald-200'
                         : 'text-slate-400 hover:text-slate-200'
@@ -820,16 +1071,17 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
                       </span>
                     )}
                   </button>
+
                   <button
                     type="button"
                     onClick={() => onChangeRightCardTab('dispensers')}
-                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`rounded-md px-1.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       rightCardTab === 'dispensers'
                         ? 'bg-cyan-500/18 text-cyan-200'
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    Dispensers
+                    Units
                     <span className="ml-1 font-mono text-[10px] tabular-nums text-cyan-300">
                       {dispenserSnapshot.relocatedCount > 0
                         ? `${dispenserSnapshot.relocatedCount}*`
@@ -840,7 +1092,25 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
               </div>
 
               <div className="hud-scroll flex-1 overflow-y-auto px-3.5 py-2.5 space-y-3.5">
-                {rightCardTab === 'dispensers' ? (
+                {rightCardTab === 'calc' ? (
+                  <CalculatorPanel
+                    snapshot={calculatorSnapshot}
+                    relocatedCount={dispenserSnapshot.relocatedCount}
+                    onFocusZone={(zoneId) => {
+                      onSelectEntity({ type: 'building', id: zoneId });
+                      const bldg = CAMPUS_BUILDINGS.find((b) => b.id === zoneId);
+                      if (bldg) {
+                        onFocusPoint(
+                          bldg.labelAnchor.x,
+                          bldg.labelAnchor.y,
+                          Math.max(zoomScale, 1.25),
+                        );
+                      }
+                    }}
+                    onTrySuggestedMove={onTrySuggestedMove}
+                    onResetAllDispensers={onResetAllDispensers}
+                  />
+                ) : rightCardTab === 'dispensers' ? (
                   <DispenserManagerPanel
                     snapshot={dispenserSnapshot}
                     zoneFilter={dispenserZoneFilter}
@@ -872,8 +1142,8 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
                         <h3 className="text-xs font-semibold text-slate-200">
                           Observed Flow Inputs
                         </h3>
-                        <span className="text-[10.5px] text-slate-500">
-                          Phase 8 Ready
+                        <span className="font-mono text-[10.5px] text-slate-500 tabular-nums">
+                          {zoneRollingWindowSeconds}s window
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-xs">
@@ -975,22 +1245,25 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
               type="button"
               onClick={onToggleRightCard}
               className="hud-glass-translucent flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-600 transition-colors cursor-pointer"
-              title="Expand Flow, Hotspots, and Dispensers panel"
+              title="Expand Calculator, Hotspots, and Units panel"
             >
               <ChevronLeft className="h-3.5 w-3.5 text-slate-400" />
-              <TrendingUp className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="whitespace-nowrap">Flow &amp; Dispensers</span>
-              {gatheringSnapshot.activeRipples.length > 0 && (
-                <span
-                  className={`font-mono text-[11px] tabular-nums ${
-                    gatheringSnapshot.redCount > 0
-                      ? 'text-rose-400'
-                      : 'text-amber-300'
-                  }`}
-                >
-                  ({gatheringSnapshot.activeRipples.length})
+              <Calculator className="h-3.5 w-3.5 text-sky-400" />
+              <span className="whitespace-nowrap">Calc &amp; Units</span>
+              {calculatorSnapshot.unservedHotspotCount +
+                calculatorSnapshot.highQueueRiskCount >
+              0 ? (
+                <span className="font-mono text-[11px] tabular-nums text-rose-400">
+                  (
+                  {calculatorSnapshot.unservedHotspotCount +
+                    calculatorSnapshot.highQueueRiskCount}
+                  )
                 </span>
-              )}
+              ) : calculatorSnapshot.watchCount > 0 ? (
+                <span className="font-mono text-[11px] tabular-nums text-amber-300">
+                  ({calculatorSnapshot.watchCount})
+                </span>
+              ) : null}
             </button>
           )}
         </aside>

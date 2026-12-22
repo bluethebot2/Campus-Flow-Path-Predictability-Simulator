@@ -345,11 +345,95 @@ export interface DispenserSnapshot {
   relocatedCount: number;
 }
 
+export interface CalculatorParams {
+  /** Scale multiplier M (1x to 10x, default 4x). */
+  scaleMultiplier: number;
+  /** Base refill probability (0.10 to 0.60, default 0.30). */
+  baseRefillRate: number;
+  /** Residential pre-fill probability (0.00 to 0.80, default 0.40). */
+  hostelPreFillRate: number;
+}
+
+export type ZoneQueueRiskStatus =
+  | 'unserved_hotspot'
+  | 'high_queue_risk'
+  | 'watch'
+  | 'smooth'
+  | 'unserved_low_demand';
+
+export interface ZonePredictionMetrics {
+  zoneId: string;
+  zoneName: string;
+  shortLabel: string;
+  /** Observed 60s rolling unique entries (C_pass). */
+  recentEntries: number;
+  /** Live dispenser count (U_z) from DispenserSnapshot. */
+  dispenserCount: number;
+  /** Baseline dispenser count for delta reference. */
+  defaultDispenserCount: number;
+  /** Estimated scaled foot traffic: N_z = recentEntries * M. */
+  estimatedTraffic: number;
+  /** Estimated water refill demand: D_z = N_z * effectiveRefillRate. */
+  estimatedDemand: number;
+  /** Zone service capacity per simulated peak wave: U_z * Cap_unit. */
+  serviceCapacity: number;
+  /** Queue risk utilization ratio rho_z (0 when D_z === 0, Infinity when U_z === 0 and D_z > 0). */
+  rho: number;
+  riskStatus: ZoneQueueRiskStatus;
+  /** True when a 1-unit block (e.g. B2, B4, B5) is at Watch or High Queue Risk. */
+  isSingleUnitStressed: boolean;
+  /** True when N_z === 0. */
+  isQuiet: boolean;
+}
+
+export interface SuggestedRelocation {
+  id: string;
+  donorUnitId: string;
+  fromZoneId: string;
+  fromZoneName: string;
+  fromShortLabel: string;
+  toZoneId: string;
+  toZoneName: string;
+  toShortLabel: string;
+  targetRiskStatus: 'unserved_hotspot' | 'high_queue_risk' | 'watch';
+  /** Human-readable explanation of why this move helps. */
+  reason: string;
+  /** Projected utilization ratio at the destination after adding +1 dispenser. */
+  projectedTargetRho: number;
+  /** Projected utilization ratio at the donor zone after donating -1 dispenser. */
+  projectedDonorRho: number;
+}
+
+export interface CalculatorSnapshot {
+  params: CalculatorParams;
+  /** Effective refill rate = BaseRefillRate * (1 - HostelPreFillRate). */
+  effectiveRefillRate: number;
+  /** Service capacity per dispenser per simulated peak wave (Cap_unit). */
+  capPerUnitPerWave: number;
+  /** Sum of N_z across all 12 campus zones. */
+  totalScaledTraffic: number;
+  /** Sum of D_z across all 12 campus zones. */
+  totalEstimatedDemand: number;
+  /** Total campus dispenser capacity across all 38 units. */
+  totalCampusCapacity: number;
+  /** Overall campus load ratio (totalEstimatedDemand / totalCampusCapacity). */
+  campusUtilizationRatio: number;
+  unservedHotspotCount: number;
+  highQueueRiskCount: number;
+  watchCount: number;
+  smoothCount: number;
+  unservedLowDemandCount: number;
+  /** Priority-sorted per-zone predictions (Unserved & High Queue Risk first). */
+  zones: ZonePredictionMetrics[];
+  /** Live actionable 1–2 relocation suggestions. */
+  suggestedMoves: SuggestedRelocation[];
+}
+
 export interface PhaseModuleContracts {
   movementSystemReady: true;
   seededBehaviourReady: true;
   gatheringDetectorReady: true;
   visualisationSystemReady: true;
   dispenserManagerReady: true;
-  predictionCalculatorReady: false;
+  predictionCalculatorReady: true;
 }

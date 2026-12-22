@@ -139,11 +139,11 @@ const ZONE_ANCHORS: Record<string, ZoneAnchorLayout> = {
     ],
   },
   CAFE: {
-    clusterAnchor: localToWorld({ x: 1230, y: 468 }, 8, 12, 28),
+    clusterAnchor: localToWorld({ x: 1230, y: 468 }, 8, 12, 32),
     individualSlots: [
-      localToWorld({ x: 1230, y: 468 }, 8, 12, 28),
-      localToWorld({ x: 1230, y: 468 }, 8, -12, -28),
-      localToWorld({ x: 1230, y: 468 }, 8, 12, -28),
+      localToWorld({ x: 1230, y: 468 }, 8, 12, 32),
+      localToWorld({ x: 1230, y: 468 }, 8, -14, -32),
+      localToWorld({ x: 1230, y: 468 }, 8, 14, -32),
     ],
   },
   MOSQUE: {
@@ -155,11 +155,11 @@ const ZONE_ANCHORS: Record<string, ZoneAnchorLayout> = {
     ],
   },
   MOSQUE_SHELTER: {
-    clusterAnchor: { x: 696, y: 416 },
+    clusterAnchor: { x: 698, y: 424 },
     individualSlots: [
-      { x: 696, y: 416 },
-      { x: 672, y: 416 },
-      { x: 696, y: 440 },
+      { x: 698, y: 424 },
+      { x: 670, y: 424 },
+      { x: 698, y: 440 },
     ],
   },
   MAIN_HALL: {
@@ -591,4 +591,59 @@ export function buildDispenserMapDisplay(units: readonly WaterDispenserUnit[]): 
   }
 
   return { clusters, individualPins };
+}
+
+/**
+ * Builds a clean, label-safe drop target inside any campus zone for one-click
+ * relocation (e.g. Phase 8 "Try Move"), automatically selecting an interior slot
+ * away from the building text label and away from any existing pins in that zone.
+ */
+export function buildZoneRelocationTarget(
+  zoneId: string,
+  existingUnits: readonly WaterDispenserUnit[],
+): DispenserSnapTarget | null {
+  const bldg = BUILDING_BY_ID[zoneId];
+  if (!bldg) return null;
+
+  const anchors = ZONE_ANCHORS[zoneId];
+  const existingInZone = existingUnits.filter(
+    (u) => u.currentZoneId === zoneId && u.placementKind === 'building_zone',
+  );
+
+  let chosenPos: Point2D = anchors?.clusterAnchor ?? bldg.labelAnchor;
+
+  if (anchors) {
+    // Pick the interior slot farthest from any currently occupied slot in this zone
+    let bestSlot = anchors.individualSlots[0];
+    let bestMinDistSq = -1;
+
+    for (const slot of anchors.individualSlots) {
+      if (existingInZone.length === 0) {
+        bestSlot = slot;
+        break;
+      }
+      let minDistSq = Infinity;
+      for (const u of existingInZone) {
+        const dx = u.position.x - slot.x;
+        const dy = u.position.y - slot.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < minDistSq) minDistSq = dSq;
+      }
+      if (minDistSq > bestMinDistSq) {
+        bestMinDistSq = minDistSq;
+        bestSlot = slot;
+      }
+    }
+    chosenPos = bestSlot;
+  }
+
+  return {
+    position: { ...chosenPos },
+    zoneId: bldg.id,
+    zoneName: bldg.name,
+    placementKind: 'building_zone',
+    attachedSpotId: null,
+    locationLabel: bldg.name,
+    snapAnchor: { ...chosenPos },
+  };
 }

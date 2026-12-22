@@ -3,9 +3,10 @@ import {
   CampusMapCanvas,
   type CameraState,
 } from './components/CampusMapCanvas';
-import { MapOverlayHUD } from './components/MapOverlayHUD';
+import { MapOverlayHUD, type RightCardTab } from './components/MapOverlayHUD';
 import { MAP_WORLD_HEIGHT, MAP_WORLD_WIDTH } from './data/campusGraph';
 import {
+  buildZoneRelocationTarget,
   createInitialDispenserSnapshot,
   relocateDispenserUnit,
   restoreSingleDispenserUnit,
@@ -25,8 +26,13 @@ import {
   spawnAgentForBlock,
   stepMovementSystem,
 } from './systems/movementSystem';
+import {
+  DEFAULT_CALCULATOR_PARAMS,
+  computePredictionSnapshot,
+} from './systems/predictionCalculator';
 import { deriveNextSeedString } from './systems/seededRandom';
 import type {
+  CalculatorParams,
   DispenserSnapTarget,
   DispenserSnapshot,
   FacultyBlockId,
@@ -34,6 +40,7 @@ import type {
   InspectableEntity,
   ScenarioTimeSlot,
   StudentAgent,
+  SuggestedRelocation,
 } from './types/campus';
 
 /**
@@ -52,9 +59,7 @@ export default function App() {
   const [showDispensers, setShowDispensers] = useState(true);
   const [leftCardOpen, setLeftCardOpen] = useState(true);
   const [rightCardOpen, setRightCardOpen] = useState(true);
-  const [rightCardTab, setRightCardTab] = useState<'hotspots' | 'dispensers'>(
-    'hotspots',
-  );
+  const [rightCardTab, setRightCardTab] = useState<RightCardTab>('calc');
   const [dispenserZoneFilter, setDispenserZoneFilter] = useState<string>('ALL');
   const [placingDispenserId, setPlacingDispenserId] = useState<string | null>(
     null,
@@ -93,6 +98,20 @@ export default function App() {
   // Phase 7: Decoupled Dispenser Management System state (38 units + live U_z per-zone counts)
   const [dispenserSnapshot, setDispenserSnapshot] = useState<DispenserSnapshot>(
     () => createInitialDispenserSnapshot(),
+  );
+
+  // Phase 8: Decoupled Prediction Calculator What-If parameters & live memoized snapshot
+  const [calculatorParams, setCalculatorParams] = useState<CalculatorParams>(
+    () => ({ ...DEFAULT_CALCULATOR_PARAMS }),
+  );
+  const calculatorSnapshot = useMemo(
+    () =>
+      computePredictionSnapshot(
+        gatheringSnapshot,
+        dispenserSnapshot,
+        calculatorParams,
+      ),
+    [gatheringSnapshot, dispenserSnapshot, calculatorParams],
   );
 
   const agentCountsByBlock = useMemo(
@@ -248,6 +267,28 @@ export default function App() {
     setDispenserZoneFilter((curr) => (curr === 'RELOCATED' ? 'ALL' : curr));
   }, []);
 
+  // Phase 8: One-click "Try Move" handler from Suggested Moves callout
+  const handleTrySuggestedMove = useCallback(
+    (suggestion: SuggestedRelocation) => {
+      setShowDispensers(true);
+      setPlacingDispenserId(null);
+      setDispenserSnapshot((prev) => {
+        const target = buildZoneRelocationTarget(
+          suggestion.toZoneId,
+          prev.units,
+        );
+        if (!target) return prev;
+        return relocateDispenserUnit(
+          prev.units,
+          suggestion.donorUnitId,
+          target,
+        );
+      });
+      setSelectedEntity({ type: 'dispenser', id: suggestion.donorUnitId });
+    },
+    [],
+  );
+
   const handleClickDispenserCluster = useCallback(
     (zoneId: string) => {
       if (!rightCardOpen) {
@@ -348,6 +389,10 @@ export default function App() {
         onCancelPlacement={handleCancelPlacement}
         onRestoreDispenserUnit={handleRestoreDispenserUnit}
         onResetAllDispensers={handleResetAllDispensers}
+        calculatorParams={calculatorParams}
+        onChangeCalculatorParams={setCalculatorParams}
+        calculatorSnapshot={calculatorSnapshot}
+        onTrySuggestedMove={handleTrySuggestedMove}
         selectedEntity={selectedEntity}
         onSelectEntity={setSelectedEntity}
         onFocusPoint={handleFocusPoint}
