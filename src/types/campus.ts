@@ -188,7 +188,8 @@ export interface StudentAgent {
 export type InspectableEntity =
   | { type: 'building'; id: string }
   | { type: 'spot'; id: string }
-  | { type: 'agent'; id: string };
+  | { type: 'agent'; id: string }
+  | { type: 'dispenser'; id: string };
 
 /**
  * Time-slot scenario presets with balanced 100% activity probabilities.
@@ -288,11 +289,67 @@ export interface GatheringSnapshot {
   redCount: number;
 }
 
+export type DispenserPlacementKind =
+  | 'building_zone'
+  | 'waiting_spot'
+  | 'footpath_corridor';
+
+export interface WaterDispenserUnit {
+  /** Persistent immutable unit ID (e.g., B1-01, B6-06, BRC-01, GRC-08). */
+  id: string;
+  /** Original "Before" baseline campus zone ID. */
+  defaultZoneId: string;
+  defaultZoneName: string;
+  defaultPosition: Point2D;
+  /** Current assigned campus zone ID (auto-updated on drop for U_z calculations). */
+  currentZoneId: string;
+  currentZoneName: string;
+  /** Placement category for clean map rendering and inspection. */
+  placementKind: DispenserPlacementKind;
+  /** Waiting pinpoint ID when snapped directly to one of the 18 gazebos / Wait for Friend spots. */
+  attachedSpotId: string | null;
+  /** Human-readable current location description. */
+  locationLabel: string;
+  /** Current world coordinates on the 1400 x 860 map. */
+  position: Point2D;
+  /** True whenever the unit has been relocated from its baseline zone or position. */
+  isRelocated: boolean;
+}
+
+export interface DispenserSnapTarget {
+  position: Point2D;
+  zoneId: string;
+  zoneName: string;
+  placementKind: DispenserPlacementKind;
+  attachedSpotId: string | null;
+  locationLabel: string;
+  /** Visual snap anchor point (e.g., exact gazebo center or footpath projection) for feedback ring. */
+  snapAnchor: Point2D;
+}
+
+export interface DispenserZoneCluster {
+  zoneId: string;
+  zoneName: string;
+  position: Point2D;
+  units: WaterDispenserUnit[];
+  relocatedInsideCount: number;
+}
+
+export interface DispenserSnapshot {
+  units: WaterDispenserUnit[];
+  /** Live per-zone dispenser counts (U_z) across all 12 campus zones (always sums to 38). */
+  countsByZone: Record<string, number>;
+  /** Baseline "Before" per-zone dispenser counts for delta comparison. */
+  defaultCountsByZone: Record<string, number>;
+  /** Total units currently marked as Relocated. */
+  relocatedCount: number;
+}
+
 export interface PhaseModuleContracts {
   movementSystemReady: true;
   seededBehaviourReady: true;
   gatheringDetectorReady: true;
   visualisationSystemReady: true;
-  dispenserManagerReady: false;
+  dispenserManagerReady: true;
   predictionCalculatorReady: false;
 }

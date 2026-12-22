@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Compass,
   Crosshair,
+  Droplets,
   Eye,
   EyeOff,
   Info,
@@ -13,6 +14,7 @@ import {
   LocateFixed,
   Maximize2,
   Minus,
+  Move,
   Pause,
   Play,
   Plus,
@@ -27,6 +29,7 @@ import {
   CAMPUS_GRAPH,
   WAITING_SPOTS,
 } from '../data/campusGraph';
+import { DispenserManagerPanel } from './DispenserManagerPanel';
 import {
   ELIGIBLE_FACULTY_BLOCKS,
   MAX_AGENTS_PER_BLOCK,
@@ -37,6 +40,7 @@ import {
 } from '../systems/movementSystem';
 import { HotspotRippleListPanel } from '../systems/visualisationSystem';
 import type {
+  DispenserSnapshot,
   FacultyBlockId,
   GatheringSnapshot,
   InspectableEntity,
@@ -50,10 +54,22 @@ interface MapOverlayHUDProps {
   onToggleLabels: () => void;
   verifyMode: boolean;
   onToggleVerifyMode: () => void;
+  showDispensers: boolean;
+  onToggleDispensers: () => void;
   leftCardOpen: boolean;
   onToggleLeftCard: () => void;
   rightCardOpen: boolean;
   onToggleRightCard: () => void;
+  rightCardTab: 'hotspots' | 'dispensers';
+  onChangeRightCardTab: (tab: 'hotspots' | 'dispensers') => void;
+  dispenserZoneFilter: string;
+  onChangeDispenserZoneFilter: (filter: string) => void;
+  dispenserSnapshot: DispenserSnapshot;
+  placingDispenserId: string | null;
+  onStartPlaceDispenser: (unitId: string) => void;
+  onCancelPlacement: () => void;
+  onRestoreDispenserUnit: (unitId: string) => void;
+  onResetAllDispensers: () => void;
   selectedEntity: InspectableEntity | null;
   onSelectEntity: (entity: InspectableEntity | null) => void;
   onFocusPoint: (x: number, y: number, targetScale?: number) => void;
@@ -93,10 +109,22 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
   onToggleLabels,
   verifyMode,
   onToggleVerifyMode,
+  showDispensers,
+  onToggleDispensers,
   leftCardOpen,
   onToggleLeftCard,
   rightCardOpen,
   onToggleRightCard,
+  rightCardTab,
+  onChangeRightCardTab,
+  dispenserZoneFilter,
+  onChangeDispenserZoneFilter,
+  dispenserSnapshot,
+  placingDispenserId,
+  onStartPlaceDispenser,
+  onCancelPlacement,
+  onRestoreDispenserUnit,
+  onResetAllDispensers,
   selectedEntity,
   onSelectEntity,
   onFocusPoint,
@@ -122,6 +150,7 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
 }) => {
   const [seedDraft, setSeedDraft] = useState(masterSeed);
   const [expandedAgentIds, setExpandedAgentIds] = useState<Record<string, boolean>>({});
+  const [legendOpen, setLegendOpen] = useState(true);
 
   useEffect(() => {
     setSeedDraft(masterSeed);
@@ -147,6 +176,11 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
   const selectedAgent =
     selectedEntity?.type === 'agent'
       ? agents.find((a) => a.id === selectedEntity.id) ?? null
+      : null;
+
+  const selectedDispenser =
+    selectedEntity?.type === 'dispenser'
+      ? dispenserSnapshot.units.find((u) => u.id === selectedEntity.id) ?? null
       : null;
 
   const buildingSpots = selectedBuilding
@@ -233,6 +267,20 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
         <div className="hud-glass pointer-events-auto flex items-center gap-1 rounded-lg p-1 ml-auto xl:ml-0">
           <button
             type="button"
+            onClick={onToggleDispensers}
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              showDispensers
+                ? 'bg-cyan-400/15 text-cyan-200'
+                : 'text-slate-300 hover:bg-slate-800/70 hover:text-slate-100'
+            }`}
+            title="Show or hide water dispenser markers on the map"
+          >
+            <Droplets className="h-3.5 w-3.5" />
+            <span>Dispensers</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleLabels}
             className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               showLabels
@@ -257,7 +305,7 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
                 ? 'bg-sky-400/18 text-sky-200'
                 : 'text-slate-300 hover:bg-slate-800/70 hover:text-slate-100'
             }`}
-            title="Toggle #01–#18 verification indices and pedestrian graph nodes"
+            title="Toggle #01–#18 verification indices and detection radius rings"
           >
             <Crosshair className="h-3.5 w-3.5" />
             <span>Verify Layout</span>
@@ -719,129 +767,207 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
           )}
         </aside>
 
-        {/* CARD 2 (RIGHT): Slimmer Translucent Panel for Zone Inputs & Live Ripples */}
+        {/* CARD 2 (RIGHT): Slimmer Translucent Tabbed Panel (Hotspots | Dispensers) */}
         <aside className="pointer-events-auto flex flex-col max-h-[calc(100vh-14.5rem)] items-end">
           {rightCardOpen ? (
             <div className="hud-glass-translucent flex w-[256px] sm:w-[272px] flex-col rounded-xl overflow-hidden max-h-[calc(100vh-14.5rem)]">
               <div className="flex items-center justify-between border-b border-slate-800/75 px-3.5 py-2.5 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
-                  <TrendingUp className="h-4 w-4 text-emerald-400 shrink-0" />
+                  {rightCardTab === 'dispensers' ? (
+                    <Droplets className="h-4 w-4 text-cyan-400 shrink-0" />
+                  ) : (
+                    <TrendingUp className="h-4 w-4 text-emerald-400 shrink-0" />
+                  )}
                   <h2 className="truncate text-[13px] font-semibold text-slate-100">
-                    Flow &amp; Hotspots
+                    {rightCardTab === 'dispensers'
+                      ? 'Dispenser Manager'
+                      : 'Flow & Hotspots'}
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={onToggleRightCard}
                   className="rounded-md p-1 text-slate-400 hover:bg-slate-800/80 hover:text-slate-100 transition-colors cursor-pointer"
-                  aria-label="Collapse Flow Calculator and Hotspots panel"
+                  aria-label="Collapse right panel"
                   title="Collapse panel"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="hud-scroll flex-1 overflow-y-auto px-3.5 py-3 space-y-3.5">
-                {/* Observed Zone-Level Inputs feeding Phase 8 Prediction Calculator */}
-                <section className="space-y-2">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="text-xs font-semibold text-slate-200">
-                      Observed Flow Inputs
-                    </h3>
-                    <span className="text-[10.5px] text-slate-500">
-                      Phase 8 Ready
+              {/* Clean 2-Tab Segmented Switcher: Hotspots | Dispensers */}
+              <div className="px-3.5 pt-2.5 pb-1 shrink-0">
+                <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800/80 bg-slate-950/65 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => onChangeRightCardTab('hotspots')}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      rightCardTab === 'hotspots'
+                        ? 'bg-emerald-500/18 text-emerald-200'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Hotspots
+                    {gatheringSnapshot.activeRipples.length > 0 && (
+                      <span
+                        className={`ml-1 font-mono text-[10px] tabular-nums ${
+                          gatheringSnapshot.redCount > 0
+                            ? 'text-rose-300'
+                            : 'text-amber-300'
+                        }`}
+                      >
+                        {gatheringSnapshot.activeRipples.length}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeRightCardTab('dispensers')}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      rightCardTab === 'dispensers'
+                        ? 'bg-cyan-500/18 text-cyan-200'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Dispensers
+                    <span className="ml-1 font-mono text-[10px] tabular-nums text-cyan-300">
+                      {dispenserSnapshot.relocatedCount > 0
+                        ? `${dispenserSnapshot.relocatedCount}*`
+                        : dispenserSnapshot.units.length}
                     </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="rounded-lg border border-slate-800/75 bg-slate-950/45 px-2.5 py-1.5">
-                      <div className="text-[10.5px] text-slate-400">Zone Entries</div>
-                      <div className="mt-0.5 flex items-baseline gap-1.5 font-mono tabular-nums">
-                        <span className="text-sm font-semibold text-sky-300">
-                          {gatheringSnapshot.totalPassThroughs}
-                        </span>
-                        <span className="text-[10px] text-slate-500">
-                          ({gatheringSnapshot.totalZoneRecentEntries}/{zoneRollingWindowSeconds}s)
-                        </span>
-                      </div>
-                    </div>
-                    <div className="rounded-lg border border-slate-800/75 bg-slate-950/45 px-2.5 py-1.5">
-                      <div className="text-[10.5px] text-slate-400">Peak Dwell</div>
-                      <div className="mt-0.5 font-mono text-sm font-semibold text-amber-300 tabular-nums">
-                        {gatheringSnapshot.maxPeakDwell}
-                      </div>
-                    </div>
-                  </div>
+                  </button>
+                </div>
+              </div>
 
-                  {/* Compact Top Active Zones (unique zone entries: recent / total) */}
-                  <div className="space-y-1 pt-0.5">
-                    <div className="flex items-baseline justify-between text-[10.5px]">
-                      <span className="font-medium text-slate-300">Top Active Zones</span>
-                      <span className="font-mono text-slate-500 tabular-nums">
-                        {zoneRollingWindowSeconds}s · Total
+              <div className="hud-scroll flex-1 overflow-y-auto px-3.5 py-2.5 space-y-3.5">
+                {rightCardTab === 'dispensers' ? (
+                  <DispenserManagerPanel
+                    snapshot={dispenserSnapshot}
+                    zoneFilter={dispenserZoneFilter}
+                    onChangeZoneFilter={onChangeDispenserZoneFilter}
+                    selectedDispenserId={
+                      selectedEntity?.type === 'dispenser'
+                        ? selectedEntity.id
+                        : null
+                    }
+                    placingDispenserId={placingDispenserId}
+                    onSelectDispenser={(unit) => {
+                      onSelectEntity({ type: 'dispenser', id: unit.id });
+                      onFocusPoint(
+                        unit.position.x,
+                        unit.position.y,
+                        Math.max(zoomScale, 1.3),
+                      );
+                    }}
+                    onStartPlaceDispenser={onStartPlaceDispenser}
+                    onCancelPlacement={onCancelPlacement}
+                    onRestoreUnit={onRestoreDispenserUnit}
+                    onResetAllDispensers={onResetAllDispensers}
+                  />
+                ) : (
+                  <>
+                    {/* Observed Zone-Level Inputs feeding Phase 8 Prediction Calculator */}
+                    <section className="space-y-2">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h3 className="text-xs font-semibold text-slate-200">
+                          Observed Flow Inputs
+                        </h3>
+                        <span className="text-[10.5px] text-slate-500">
+                          Phase 8 Ready
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="rounded-lg border border-slate-800/75 bg-slate-950/45 px-2.5 py-1.5">
+                          <div className="text-[10.5px] text-slate-400">Zone Entries</div>
+                          <div className="mt-0.5 flex items-baseline gap-1.5 font-mono tabular-nums">
+                            <span className="text-sm font-semibold text-sky-300">
+                              {gatheringSnapshot.totalPassThroughs}
+                            </span>
+                            <span className="text-[10px] text-slate-500">
+                              ({gatheringSnapshot.totalZoneRecentEntries}/{zoneRollingWindowSeconds}s)
+                            </span>
+                          </div>
+                        </div>
+                        <div className="rounded-lg border border-slate-800/75 bg-slate-950/45 px-2.5 py-1.5">
+                          <div className="text-[10.5px] text-slate-400">Peak Dwell</div>
+                          <div className="mt-0.5 font-mono text-sm font-semibold text-amber-300 tabular-nums">
+                            {gatheringSnapshot.maxPeakDwell}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Compact Top Active Zones (unique zone entries: recent / total) */}
+                      <div className="space-y-1 pt-0.5">
+                        <div className="flex items-baseline justify-between text-[10.5px]">
+                          <span className="font-medium text-slate-300">Top Active Zones</span>
+                          <span className="font-mono text-slate-500 tabular-nums">
+                            {zoneRollingWindowSeconds}s · Total
+                          </span>
+                        </div>
+                        {topActiveZones.length === 0 ? (
+                          <div className="text-[10.5px] text-slate-500">
+                            Observing unique campus zone entries…
+                          </div>
+                        ) : (
+                          <div className="space-y-0.5">
+                            {topActiveZones.map((zone) => {
+                              const bldg = CAMPUS_BUILDINGS.find(
+                                (b) => b.id === zone.zoneId,
+                              );
+                              return (
+                                <button
+                                  key={`zone-${zone.zoneId}`}
+                                  type="button"
+                                  onClick={() => {
+                                    onSelectEntity({ type: 'building', id: zone.zoneId });
+                                    if (bldg) {
+                                      onFocusPoint(
+                                        bldg.labelAnchor.x,
+                                        bldg.labelAnchor.y,
+                                        Math.max(zoomScale, 1.25),
+                                      );
+                                    }
+                                  }}
+                                  className="flex w-full items-center justify-between gap-2 rounded-md px-1.5 py-1 text-left text-[11px] text-slate-300 hover:bg-slate-800/55 transition-colors cursor-pointer"
+                                >
+                                  <span className="truncate">{zone.zoneName}</span>
+                                  <span className="font-mono text-slate-400 tabular-nums shrink-0">
+                                    <span className="text-sky-300">{zone.recentEntries}</span>
+                                    <span className="text-slate-600"> · </span>
+                                    {zone.totalEntries}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </section>
+
+                    <div className="h-px bg-slate-800/75" />
+
+                    {/* Phase 5–6 Live Yellow / Red Ripple Hotspot List */}
+                    <section>
+                      <HotspotRippleListPanel
+                        snapshot={gatheringSnapshot}
+                        monitoredJunctionCount={monitoredJunctionCount}
+                        onFocusHotspot={({ locationId, kind, x, y }) => {
+                          if (kind === 'waiting_spot') {
+                            onSelectEntity({ type: 'spot', id: locationId });
+                          }
+                          onFocusPoint(x, y, Math.max(zoomScale, 1.35));
+                        }}
+                      />
+                    </section>
+
+                    <div className="flex items-center justify-between border-t border-slate-800/75 pt-2 text-[10.5px] text-slate-500">
+                      <span>Active Seed</span>
+                      <span className="font-mono text-slate-400 tabular-nums truncate max-w-[130px]">
+                        {masterSeed}
                       </span>
                     </div>
-                    {topActiveZones.length === 0 ? (
-                      <div className="text-[10.5px] text-slate-500">
-                        Observing unique campus zone entries…
-                      </div>
-                    ) : (
-                      <div className="space-y-0.5">
-                        {topActiveZones.map((zone) => {
-                          const bldg = CAMPUS_BUILDINGS.find(
-                            (b) => b.id === zone.zoneId,
-                          );
-                          return (
-                            <button
-                              key={`zone-${zone.zoneId}`}
-                              type="button"
-                              onClick={() => {
-                                onSelectEntity({ type: 'building', id: zone.zoneId });
-                                if (bldg) {
-                                  onFocusPoint(
-                                    bldg.labelAnchor.x,
-                                    bldg.labelAnchor.y,
-                                    Math.max(zoomScale, 1.25),
-                                  );
-                                }
-                              }}
-                              className="flex w-full items-center justify-between gap-2 rounded-md px-1.5 py-1 text-left text-[11px] text-slate-300 hover:bg-slate-800/55 transition-colors cursor-pointer"
-                            >
-                              <span className="truncate">{zone.zoneName}</span>
-                              <span className="font-mono text-slate-400 tabular-nums shrink-0">
-                                <span className="text-sky-300">{zone.recentEntries}</span>
-                                <span className="text-slate-600"> · </span>
-                                {zone.totalEntries}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </section>
-
-                <div className="h-px bg-slate-800/75" />
-
-                {/* Phase 5–6 Live Yellow / Red Ripple Hotspot List */}
-                <section>
-                  <HotspotRippleListPanel
-                    snapshot={gatheringSnapshot}
-                    monitoredJunctionCount={monitoredJunctionCount}
-                    onFocusHotspot={({ locationId, kind, x, y }) => {
-                      if (kind === 'waiting_spot') {
-                        onSelectEntity({ type: 'spot', id: locationId });
-                      }
-                      onFocusPoint(x, y, Math.max(zoomScale, 1.35));
-                    }}
-                  />
-                </section>
-
-                <div className="flex items-center justify-between border-t border-slate-800/75 pt-2 text-[10.5px] text-slate-500">
-                  <span>Active Seed</span>
-                  <span className="font-mono text-slate-400 tabular-nums truncate max-w-[130px]">
-                    {masterSeed}
-                  </span>
-                </div>
+                  </>
+                )}
               </div>
             </div>
           ) : (
@@ -849,11 +975,11 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
               type="button"
               onClick={onToggleRightCard}
               className="hud-glass-translucent flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-600 transition-colors cursor-pointer"
-              title="Expand Flow Calculator and Hotspots panel"
+              title="Expand Flow, Hotspots, and Dispensers panel"
             >
               <ChevronLeft className="h-3.5 w-3.5 text-slate-400" />
               <TrendingUp className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="whitespace-nowrap">Flow &amp; Hotspots</span>
+              <span className="whitespace-nowrap">Flow &amp; Dispensers</span>
               {gatheringSnapshot.activeRipples.length > 0 && (
                 <span
                   className={`font-mono text-[11px] tabular-nums ${
@@ -872,75 +998,214 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
 
       {/* BOTTOM ROW: Bottom-Left Legend, Bottom-Center Inspector / Verify Audit, Bottom-Right Zoom */}
       <div className="flex items-end justify-between gap-3">
-        {/* BOTTOM-LEFT MAP LEGEND */}
-        <div className="hud-glass pointer-events-auto rounded-xl px-3.5 py-3 min-w-[214px]">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="font-display text-xs font-semibold text-slate-200">
-              Map Legend
-            </span>
-            <Layers className="h-3.5 w-3.5 text-slate-400" />
+        {/* BOTTOM-LEFT MAP LEGEND (Click to minimize / expand) */}
+        {legendOpen ? (
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setLegendOpen(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setLegendOpen(false);
+              }
+            }}
+            aria-expanded={true}
+            title="Click to minimize Map Legend"
+            className="hud-glass pointer-events-auto rounded-xl px-3.5 py-3 min-w-[214px] text-left hover:border-slate-600/80 transition-colors cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Layers className="h-3.5 w-3.5 text-slate-400" />
+                <span className="font-display text-xs font-semibold text-slate-200">
+                  Map Legend
+                </span>
+              </div>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            </div>
+            <ul className="space-y-1.5 text-xs text-slate-300">
+              <li className="flex items-center gap-2.5">
+                <span className="inline-block h-[3px] w-5 rounded-full bg-[#FDE047] shadow-[0_0_8px_rgba(250,204,21,0.75)] shrink-0" />
+                <span>Main Footpath</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <span className="inline-block h-[3px] w-5 rounded-full bg-[#22C55E] shadow-[0_0_8px_rgba(34,197,94,0.75)] shrink-0" />
+                <span>Shortcut Footpath</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#38BDF8] ring-2 ring-sky-400/35" />
+                </span>
+                <span>Moving Agent</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#F59E0B] ring-2 ring-amber-400/30" />
+                </span>
+                <span>Waiting Gazebo</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#F43F5E] ring-2 ring-rose-400/35" />
+                </span>
+                <span>Common Wait for Friend</span>
+              </li>
+              {showDispensers && (
+                <li className="flex items-center gap-2.5">
+                  <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
+                    <Droplets className="h-3.5 w-3.5 text-cyan-400" />
+                  </span>
+                  <span>Water Dispenser (38)</span>
+                </li>
+              )}
+              <li className="flex items-center gap-2.5 pt-1 border-t border-slate-800/80">
+                <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
+                  <span className="h-3 w-3 rounded-full border border-amber-400 bg-amber-400/20" />
+                </span>
+                <span>Moderate Ripple (Watch)</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
+                  <span className="h-3 w-3 rounded-full border border-rose-400 bg-rose-500/25" />
+                </span>
+                <span>Bottleneck Ripple (High)</span>
+              </li>
+              {verifyMode && (
+                <>
+                  <li className="flex items-center gap-2.5 pt-1 border-t border-slate-800/80 text-sky-300">
+                    <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
+                      <span className="h-2 w-2 rounded-full bg-sky-400" />
+                    </span>
+                    <span>Graph Junction Node</span>
+                  </li>
+                  <li className="flex items-center gap-2.5 text-slate-300">
+                    <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
+                      <span className="h-3 w-3 rounded-full border border-dashed border-amber-300/80" />
+                    </span>
+                    <span>Detection Radius Ring</span>
+                  </li>
+                </>
+              )}
+            </ul>
           </div>
-          <ul className="space-y-1.5 text-xs text-slate-300">
-            <li className="flex items-center gap-2.5">
-              <span className="inline-block h-[3px] w-5 rounded-full bg-[#FDE047] shadow-[0_0_8px_rgba(250,204,21,0.75)] shrink-0" />
-              <span>Main Footpath</span>
-            </li>
-            <li className="flex items-center gap-2.5">
-              <span className="inline-block h-[3px] w-5 rounded-full bg-[#22C55E] shadow-[0_0_8px_rgba(34,197,94,0.75)] shrink-0" />
-              <span>Shortcut Footpath</span>
-            </li>
-            <li className="flex items-center gap-2.5">
-              <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#38BDF8] ring-2 ring-sky-400/35" />
-              </span>
-              <span>Moving Agent</span>
-            </li>
-            <li className="flex items-center gap-2.5">
-              <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#F59E0B] ring-2 ring-amber-400/30" />
-              </span>
-              <span>Waiting Gazebo</span>
-            </li>
-            <li className="flex items-center gap-2.5">
-              <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#F43F5E] ring-2 ring-rose-400/35" />
-              </span>
-              <span>Common Wait for Friend</span>
-            </li>
-            <li className="flex items-center gap-2.5 pt-1 border-t border-slate-800/80">
-              <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
-                <span className="h-3 w-3 rounded-full border border-amber-400 bg-amber-400/20" />
-              </span>
-              <span>Moderate Ripple (Watch)</span>
-            </li>
-            <li className="flex items-center gap-2.5">
-              <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
-                <span className="h-3 w-3 rounded-full border border-rose-400 bg-rose-500/25" />
-              </span>
-              <span>Bottleneck Ripple (High)</span>
-            </li>
-            {verifyMode && (
-              <>
-                <li className="flex items-center gap-2.5 pt-1 border-t border-slate-800/80 text-sky-300">
-                  <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
-                    <span className="h-2 w-2 rounded-full bg-sky-400" />
-                  </span>
-                  <span>Graph Junction Node</span>
-                </li>
-                <li className="flex items-center gap-2.5 text-slate-300">
-                  <span className="inline-flex h-3.5 w-5 items-center justify-center shrink-0">
-                    <span className="h-3 w-3 rounded-full border border-dashed border-amber-300/80" />
-                  </span>
-                  <span>Detection Radius Ring</span>
-                </li>
-              </>
-            )}
-          </ul>
-        </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setLegendOpen(true)}
+            aria-expanded="false"
+            title="Click to expand Map Legend"
+            className="hud-glass pointer-events-auto flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-600 transition-colors cursor-pointer"
+          >
+            <Layers className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+            <span className="whitespace-nowrap">Map Legend</span>
+            <ChevronUp className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+          </button>
+        )}
 
-        {/* BOTTOM-CENTER: Contextual Inspector (Agent / Spot / Building) OR Verify Mode Audit Bar */}
+        {/* BOTTOM-CENTER: Placement Mode Banner OR Contextual Inspector (Dispenser / Agent / Spot / Building) */}
         <div className="pointer-events-auto mx-auto hidden md:block max-w-[520px] flex-1">
-          {selectedAgent && (
+          {placingDispenserId && (
+            <div className="hud-glass flex items-center justify-between gap-3 rounded-xl border-cyan-400/50 px-4 py-2.5 text-xs">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Droplets className="h-4 w-4 text-cyan-300 shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-semibold text-cyan-100">
+                    Relocating{' '}
+                    <span className="font-mono text-cyan-300">
+                      {placingDispenserId}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-300 truncate">
+                    Click any building, Cafe, Mosque, footpath, or waiting gazebo · Esc to cancel
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onCancelPlacement}
+                className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Cancel</span>
+              </button>
+            </div>
+          )}
+
+          {!placingDispenserId && selectedDispenser && (
+            <div className="hud-glass rounded-xl px-4 py-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 text-xs text-slate-400">
+                    <span className="font-mono font-semibold text-cyan-300 tabular-nums">
+                      {selectedDispenser.id}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={
+                        selectedDispenser.isRelocated
+                          ? 'font-medium text-emerald-300'
+                          : 'text-slate-300'
+                      }
+                    >
+                      {selectedDispenser.isRelocated
+                        ? 'Relocated (What-If)'
+                        : 'Default Baseline'}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {selectedDispenser.placementKind === 'waiting_spot'
+                        ? 'Waiting Spot'
+                        : selectedDispenser.placementKind === 'footpath_corridor'
+                          ? 'Footpath Corridor'
+                          : 'Zone Interior'}
+                    </span>
+                  </div>
+                  <h3 className="mt-0.5 text-sm font-semibold text-slate-100 truncate">
+                    {selectedDispenser.locationLabel}
+                  </h3>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-300">
+                    <span>Assigned Zone: {selectedDispenser.currentZoneName}</span>
+                    {selectedDispenser.isRelocated && (
+                      <span className="text-slate-400">
+                        Default: {selectedDispenser.defaultZoneName}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onStartPlaceDispenser(selectedDispenser.id)}
+                      className="flex items-center gap-1.5 rounded-md border border-cyan-500/45 bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25 transition-colors cursor-pointer"
+                    >
+                      <Move className="h-3 w-3" />
+                      <span>Relocate Unit</span>
+                    </button>
+                    {selectedDispenser.isRelocated && (
+                      <button
+                        type="button"
+                        onClick={() => onRestoreDispenserUnit(selectedDispenser.id)}
+                        className="flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900/80 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>Restore Baseline</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectEntity(null)}
+                  className="rounded-md p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 transition-colors cursor-pointer shrink-0"
+                  title="Close inspector"
+                  aria-label="Close inspector"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!placingDispenserId && selectedAgent && (
             <div className="hud-glass rounded-xl px-4 py-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -1011,7 +1276,7 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
             </div>
           )}
 
-          {selectedSpot && (
+          {!placingDispenserId && selectedSpot && (
             <div className="hud-glass rounded-xl px-4 py-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -1082,7 +1347,7 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
             </div>
           )}
 
-          {selectedBuilding && (
+          {!placingDispenserId && selectedBuilding && (
             <div className="hud-glass rounded-xl px-4 py-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -1104,17 +1369,43 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
                   </p>
                   {(() => {
                     const zoneStats = gatheringSnapshot.zones[selectedBuilding.id];
-                    if (!zoneStats) return null;
+                    const zoneDispensers =
+                      dispenserSnapshot.countsByZone[selectedBuilding.id] ?? 0;
+                    const baselineDispensers =
+                      dispenserSnapshot.defaultCountsByZone[selectedBuilding.id] ?? 0;
+                    const delta = zoneDispensers - baselineDispensers;
                     return (
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                        {zoneStats && (
+                          <>
+                            <span>
+                              entries:{' '}
+                              <span className="text-sky-300">{zoneStats.totalEntries}</span>
+                            </span>
+                            <span>
+                              recent ({zoneRollingWindowSeconds}s):{' '}
+                              <span className="text-slate-200">
+                                {zoneStats.recentEntries}
+                              </span>
+                            </span>
+                            <span>peak dwell: {zoneStats.peakDwellCount}</span>
+                          </>
+                        )}
                         <span>
-                          entries: <span className="text-sky-300">{zoneStats.totalEntries}</span>
+                          U_z:{' '}
+                          <span className="text-cyan-300">{zoneDispensers}</span>
+                          {delta !== 0 && (
+                            <span
+                              className={
+                                delta > 0
+                                  ? 'ml-1 text-emerald-400'
+                                  : 'ml-1 text-amber-300'
+                              }
+                            >
+                              ({delta > 0 ? `+${delta}` : delta})
+                            </span>
+                          )}
                         </span>
-                        <span>
-                          recent ({zoneRollingWindowSeconds}s):{' '}
-                          <span className="text-slate-200">{zoneStats.recentEntries}</span>
-                        </span>
-                        <span>peak dwell: {zoneStats.peakDwellCount}</span>
                       </div>
                     );
                   })()}
@@ -1198,7 +1489,12 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({
             </div>
           )}
 
-          {!selectedAgent && !selectedSpot && !selectedBuilding && verifyMode && (
+          {!placingDispenserId &&
+            !selectedDispenser &&
+            !selectedAgent &&
+            !selectedSpot &&
+            !selectedBuilding &&
+            verifyMode && (
             <div className="hud-glass flex items-center justify-between gap-4 rounded-xl px-4 py-2.5 text-xs">
               <div className="space-y-0.5">
                 <div className="font-semibold text-sky-200">

@@ -13,6 +13,10 @@ import {
   polygonToSvgPoints,
 } from '../data/campusGraph';
 import {
+  buildDispenserMapDisplay,
+  resolveDispenserDropTarget,
+} from '../systems/dispenserManager';
+import {
   ELIGIBLE_FACULTY_BLOCKS,
   MAX_AGENTS_PER_BLOCK,
   getAgentRemainingRoutePoints,
@@ -24,11 +28,14 @@ import {
 import type {
   ActiveGatheringRipple,
   CampusBuilding,
+  DispenserSnapTarget,
   FacultyBlockId,
   InspectableEntity,
   MonitoredLocation,
+  Point2D,
   StudentAgent,
   WaitingSpot,
+  WaterDispenserUnit,
 } from '../types/campus';
 
 export interface CameraState {
@@ -42,12 +49,17 @@ interface CampusMapCanvasProps {
   onCameraChange: React.Dispatch<React.SetStateAction<CameraState>>;
   showLabels: boolean;
   verifyMode: boolean;
+  showDispensers: boolean;
   selectedEntity: InspectableEntity | null;
   onSelectEntity: (entity: InspectableEntity | null) => void;
   agents: StudentAgent[];
   agentCountsByBlock: Record<FacultyBlockId, number>;
   activeRipples: ActiveGatheringRipple[];
   monitoredLocations: readonly MonitoredLocation[];
+  dispenserUnits: readonly WaterDispenserUnit[];
+  placingDispenserId: string | null;
+  onRelocateDispenser: (unitId: string, target: DispenserSnapTarget) => void;
+  onClickDispenserCluster: (zoneId: string) => void;
   onAddAgent: (blockId: FacultyBlockId) => void;
   onRemoveAgent: (blockId: FacultyBlockId) => void;
 }
@@ -132,18 +144,29 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
   onCameraChange,
   showLabels,
   verifyMode,
+  showDispensers,
   selectedEntity,
   onSelectEntity,
   agents,
   agentCountsByBlock,
   activeRipples,
   monitoredLocations,
+  dispenserUnits,
+  placingDispenserId,
+  onRelocateDispenser,
+  onClickDispenserCluster,
   onAddAgent,
   onRemoveAgent,
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const [snapPreview, setSnapPreview] = useState<{
+    unitId: string;
+    cursorWorld: Point2D;
+    target: DispenserSnapTarget | null;
+  } | null>(null);
+
   const dragRef = useRef<{
     pointerId: number;
     startClientX: number;
@@ -152,6 +175,19 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
     startCamY: number;
     moved: boolean;
   } | null>(null);
+
+  const draggingDispenserRef = useRef<{
+    unitId: string;
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    moved: boolean;
+  } | null>(null);
+
+  const dispenserDisplay = useMemo(
+    () => buildDispenserMapDisplay(dispenserUnits),
+    [dispenserUnits],
+  );
 
   const mainEdges = useMemo(
     () =>
@@ -189,6 +225,17 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
     };
   }, []);
 
+  const clientToWorldPoint = useCallback(
+    (clientX: number, clientY: number): Point2D => {
+      const svgPt = clientToSvgPoint(clientX, clientY);
+      return {
+        x: (svgPt.x - camera.x) / camera.scale,
+        y: (svgPt.y - camera.y) / camera.scale,
+      };
+    },
+    [clientToSvgPoint, camera.x, camera.y, camera.scale],
+  );
+
   const handleWheel = useCallback(
     (e: React.WheelEvent<SVGSVGElement>) => {
       e.preventDefault();
@@ -215,6 +262,7 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<SVGSVGElement>) => {
       if (e.button !== 0) return;
+      if (draggingDispenserRef.current) return;
       dragRef.current = {
         pointerId: e.pointerId,
         startClientX: e.clientX,
@@ -230,6 +278,42 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<SVGSVGElement>) => {
+      // 1. Direct drag-and-drop of an individual water dispenser pin
+      const dispDrag = draggingDispenserRef.current;
+      if (dispDrag) {
+        const dist = Math.hypot(
+          e.clientX - dispDrag.startClientX,
+          e.clientY - dispDrag.startClientY,
+        );
+        if (!dispDrag.moved && dist > 4) {
+          dispDrag.moved = true;
+        }
+        if (dispDrag.moved) {
+          const worldPt = clientToWorldPoint(e.clientX, e.clientY);
+          const target = resolveDispenserDropTarget(worldPt);
+          setSnapPreview({
+            unitId: dispDrag.unitId,
+            cursorWorld: worldPt,
+            target,
+          });
+        }
+        return;
+      }
+
+      // 2. Click-to-place live smart-snap preview
+      if (placingDispenserId) {
+        const worldPt = clientToWorldPoint(e.clientX, e.clientY);
+        const target = resolveDispenserDropTarget(worldPt);
+        setSnapPreview({
+          unitId: placingDispenserId,
+          cursorWorld: worldPt,
+          target,
+        });
+      } else if (snapPreview) {
+        setSnapPreview(null);
+      }
+
+      // 3. Standard map pan drag
       const drag = dragRef.current;
       if (!drag) return;
       const dxScreen = e.clientX - drag.startClientX;
@@ -254,11 +338,31 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
         y: drag.startCamY + dyScreen * uniformScale,
       }));
     },
-    [onCameraChange],
+    [clientToWorldPoint, onCameraChange, placingDispenserId, snapPreview],
   );
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent<SVGSVGElement>) => {
+      // Finish direct dispenser pin drag
+      const dispDrag = draggingDispenserRef.current;
+      if (dispDrag) {
+        if ((e.currentTarget as Element).hasPointerCapture(dispDrag.pointerId)) {
+          (e.currentTarget as Element).releasePointerCapture(dispDrag.pointerId);
+        }
+        draggingDispenserRef.current = null;
+        if (dispDrag.moved) {
+          const worldPt = clientToWorldPoint(e.clientX, e.clientY);
+          const target = resolveDispenserDropTarget(worldPt);
+          if (target) {
+            onRelocateDispenser(dispDrag.unitId, target);
+          }
+          setSnapPreview(null);
+        } else {
+          onSelectEntity({ type: 'dispenser', id: dispDrag.unitId });
+        }
+        return;
+      }
+
       const drag = dragRef.current;
       if (drag && (e.currentTarget as Element).hasPointerCapture(drag.pointerId)) {
         (e.currentTarget as Element).releasePointerCapture(drag.pointerId);
@@ -267,12 +371,23 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
       dragRef.current = null;
       setIsDragging(false);
 
+      // Click-to-place commit when in placement mode (allows panning via drag, commits on crisp click)
+      if (!wasDragged && placingDispenserId) {
+        const worldPt = clientToWorldPoint(e.clientX, e.clientY);
+        const target = resolveDispenserDropTarget(worldPt);
+        if (target) {
+          onRelocateDispenser(placingDispenserId, target);
+          setSnapPreview(null);
+        }
+        return;
+      }
+
       // Clicking empty canvas clears selection
       if (!wasDragged && (e.target as Element).getAttribute('data-canvas-bg') === 'true') {
         onSelectEntity(null);
       }
     },
-    [onSelectEntity],
+    [clientToWorldPoint, onRelocateDispenser, onSelectEntity, placingDispenserId],
   );
 
   const renderSpotMarker = (spot: WaitingSpot) => {
@@ -304,6 +419,7 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
         onPointerEnter={() => setHoveredKey(`spot:${spot.id}`)}
         onPointerLeave={() => setHoveredKey(null)}
         onClick={(e) => {
+          if (placingDispenserId) return;
           e.stopPropagation();
           onSelectEntity({ type: 'spot', id: spot.id });
         }}
@@ -424,8 +540,15 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onPointerLeave={() => {
+          if (!draggingDispenserRef.current) setSnapPreview(null);
+        }}
         className={`h-full w-full touch-none select-none ${
-          isDragging ? 'cursor-grabbing' : 'cursor-grab'
+          placingDispenserId
+            ? 'cursor-crosshair'
+            : isDragging
+              ? 'cursor-grabbing'
+              : 'cursor-grab'
         }`}
       >
         <defs>
@@ -600,6 +723,7 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
                   onPointerEnter={() => setHoveredKey(`building:${building.id}`)}
                   onPointerLeave={() => setHoveredKey(null)}
                   onClick={(e) => {
+                    if (placingDispenserId) return;
                     e.stopPropagation();
                     onSelectEntity({ type: 'building', id: building.id });
                   }}
@@ -813,6 +937,297 @@ export const CampusMapCanvas: React.FC<CampusMapCanvasProps> = ({
 
           {/* LAYER 7: All 18 Verified Waiting Pinpoints */}
           <g>{WAITING_SPOTS.map(renderSpotMarker)}</g>
+
+          {/* LAYER 7.5: Phase 7 Water Dispenser Markers (4+ Cluster Badges & 1–3 Individual Droplet Pins) */}
+          {showDispensers && (
+            <g aria-label="Campus water dispensers">
+              {/* Grouped cluster badges for zones with 4+ building-anchored units */}
+              {dispenserDisplay.clusters.map((cluster) => {
+                const isHovered = hoveredKey === `cluster:${cluster.zoneId}`;
+                const hasRelocated = cluster.relocatedInsideCount > 0;
+                const strokeColor = hasRelocated ? '#34D399' : '#22D3EE';
+
+                return (
+                  <g
+                    key={`cluster-${cluster.zoneId}`}
+                    transform={`translate(${cluster.position.x}, ${cluster.position.y})`}
+                    className={placingDispenserId ? 'pointer-events-none' : 'cursor-pointer'}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${cluster.units.length} water dispensers in ${cluster.zoneName}`}
+                    onPointerDown={(e) => {
+                      if (!placingDispenserId) e.stopPropagation();
+                    }}
+                    onPointerEnter={() => setHoveredKey(`cluster:${cluster.zoneId}`)}
+                    onPointerLeave={() => setHoveredKey(null)}
+                    onClick={(e) => {
+                      if (placingDispenserId) return;
+                      e.stopPropagation();
+                      onClickDispenserCluster(cluster.zoneId);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onClickDispenserCluster(cluster.zoneId);
+                      }
+                    }}
+                  >
+                    {/* Subtle cyan outer hover halo */}
+                    {isHovered && (
+                      <rect
+                        x={-22}
+                        y={-13}
+                        width={44}
+                        height={26}
+                        rx={8}
+                        fill="rgba(34, 211, 238, 0.16)"
+                      />
+                    )}
+                    <rect
+                      x={-19}
+                      y={-10}
+                      width={38}
+                      height={20}
+                      rx={6}
+                      fill="#0B1829"
+                      fillOpacity={0.94}
+                      stroke={strokeColor}
+                      strokeWidth={isHovered ? 1.6 : 1.2}
+                    />
+                    {/* Crisp water droplet glyph */}
+                    <path
+                      d="M -9.5 -4.8 C -7.4 -1.6 -6.1 0.3 -6.1 1.9 A 3.4 3.4 0 1 1 -12.9 1.9 C -12.9 0.3 -11.6 -1.6 -9.5 -4.8 Z"
+                      fill="#22D3EE"
+                    />
+                    <circle cx={-10.5} cy={1.2} r={0.9} fill="#ECFEFF" opacity={0.9} />
+                    {/* Live unit count */}
+                    <text
+                      x={6}
+                      y={0.8}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fill="#E0F2FE"
+                      fontSize={10.5}
+                      fontWeight={700}
+                      fontFamily="IBM Plex Mono, monospace"
+                      className="pointer-events-none select-none"
+                    >
+                      {cluster.units.length}
+                    </text>
+                    {hasRelocated && (
+                      <circle
+                        cx={17}
+                        cy={-8}
+                        r={3}
+                        fill="#34D399"
+                        stroke="#09101B"
+                        strokeWidth={1.1}
+                      />
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Individual draggable droplet pins (1–3 zone units + any waiting-spot/corridor placements) */}
+              {dispenserDisplay.individualPins.map(({ unit, renderPos }) => {
+                const isSelected =
+                  selectedEntity?.type === 'dispenser' &&
+                  selectedEntity.id === unit.id;
+                const isPlacingThis = placingDispenserId === unit.id;
+                const isBeingDragged =
+                  snapPreview?.unitId === unit.id &&
+                  draggingDispenserRef.current?.moved;
+                const isHovered = hoveredKey === `disp:${unit.id}`;
+                const strokeColor = unit.isRelocated ? '#34D399' : '#22D3EE';
+
+                return (
+                  <g
+                    key={`disp-${unit.id}`}
+                    transform={`translate(${renderPos.x}, ${renderPos.y})`}
+                    opacity={isBeingDragged ? 0.38 : 1}
+                    className={
+                      placingDispenserId
+                        ? 'pointer-events-none'
+                        : 'cursor-grab active:cursor-grabbing'
+                    }
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Water dispenser ${unit.id} at ${unit.locationLabel}${
+                      unit.isRelocated ? ' (Relocated)' : ''
+                    }`}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0 || placingDispenserId) return;
+                      e.stopPropagation();
+                      draggingDispenserRef.current = {
+                        unitId: unit.id,
+                        pointerId: e.pointerId,
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        moved: false,
+                      };
+                      svgRef.current?.setPointerCapture(e.pointerId);
+                    }}
+                    onPointerEnter={() => setHoveredKey(`disp:${unit.id}`)}
+                    onPointerLeave={() => setHoveredKey(null)}
+                    onClick={(e) => {
+                      if (placingDispenserId) return;
+                      e.stopPropagation();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectEntity({ type: 'dispenser', id: unit.id });
+                      }
+                    }}
+                  >
+                    {/* Generous hit target */}
+                    <circle r={13} fill="transparent" />
+
+                    {/* Selection / hover halo */}
+                    {(isSelected || isHovered || isPlacingThis) && (
+                      <circle
+                        r={isSelected ? 12.5 : 10.5}
+                        fill={
+                          unit.isRelocated
+                            ? 'rgba(52, 211, 153, 0.22)'
+                            : 'rgba(34, 211, 238, 0.22)'
+                        }
+                        stroke={strokeColor}
+                        strokeWidth={isSelected ? 1.4 : 0.9}
+                      />
+                    )}
+
+                    {/* Compact architectural housing */}
+                    <circle
+                      r={7.5}
+                      fill="#0A1727"
+                      stroke={strokeColor}
+                      strokeWidth={unit.isRelocated ? 1.6 : 1.25}
+                    />
+
+                    {/* Crisp cyan water-droplet silhouette */}
+                    <path
+                      d="M 0 -4.8 C 2.1 -1.6 3.4 0.3 3.4 1.9 A 3.4 3.4 0 1 1 -3.4 1.9 C -3.4 0.3 -2.1 -1.6 0 -4.8 Z"
+                      fill={unit.isRelocated ? '#34D399' : '#22D3EE'}
+                    />
+                    <circle cx={-1} cy={1.2} r={0.9} fill="#ECFEFF" opacity={0.9} />
+
+                    {/* Compact ID tag on hover, selection, or when Pin Labels / Verify Mode active */}
+                    {(showLabels || verifyMode || isSelected || isHovered) && (
+                      <g
+                        transform="translate(0, -14)"
+                        className="pointer-events-none select-none"
+                      >
+                        <rect
+                          x={-22}
+                          y={-8}
+                          width={44}
+                          height={13}
+                          rx={3}
+                          fill="#09101B"
+                          fillOpacity={0.9}
+                          stroke={strokeColor}
+                          strokeOpacity={0.65}
+                          strokeWidth={0.85}
+                        />
+                        <text
+                          x={0}
+                          y={1}
+                          textAnchor="middle"
+                          fill={unit.isRelocated ? '#A7F3D0' : '#CFFAFE'}
+                          fontSize={8.2}
+                          fontWeight={600}
+                          fontFamily="IBM Plex Mono, monospace"
+                        >
+                          {unit.id}
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          )}
+
+          {/* Smart-Snap Ghost Preview for Click-to-Place and Direct Drag-and-Drop */}
+          {snapPreview && (
+            <g className="pointer-events-none">
+              {snapPreview.target ? (
+                <>
+                  {/* Dashed snap target ring */}
+                  <circle
+                    cx={snapPreview.target.snapAnchor.x}
+                    cy={snapPreview.target.snapAnchor.y}
+                    r={snapPreview.target.placementKind === 'waiting_spot' ? 16 : 12}
+                    fill="rgba(34, 211, 238, 0.14)"
+                    stroke="#22D3EE"
+                    strokeWidth={1.4}
+                    strokeDasharray="3 3"
+                  />
+                  {/* Ghost droplet marker at resolved snap position */}
+                  <g
+                    transform={`translate(${snapPreview.target.position.x}, ${snapPreview.target.position.y})`}
+                  >
+                    <circle
+                      r={8.5}
+                      fill="#0B1829"
+                      fillOpacity={0.92}
+                      stroke="#34D399"
+                      strokeWidth={1.6}
+                    />
+                    <path
+                      d="M 0 -4.8 C 2.1 -1.6 3.4 0.3 3.4 1.9 A 3.4 3.4 0 1 1 -3.4 1.9 C -3.4 0.3 -2.1 -1.6 0 -4.8 Z"
+                      fill="#34D399"
+                    />
+                    <g transform="translate(0, -18)">
+                      <text
+                        textAnchor="middle"
+                        fill="#09101B"
+                        stroke="#09101B"
+                        strokeWidth={4}
+                        strokeLinejoin="round"
+                        fontSize={10}
+                        fontWeight={600}
+                        fontFamily="DM Sans, sans-serif"
+                      >
+                        {snapPreview.unitId} → {snapPreview.target.locationLabel}
+                      </text>
+                      <text
+                        textAnchor="middle"
+                        fill="#A7F3D0"
+                        fontSize={10}
+                        fontWeight={600}
+                        fontFamily="DM Sans, sans-serif"
+                      >
+                        {snapPreview.unitId} → {snapPreview.target.locationLabel}
+                      </text>
+                    </g>
+                  </g>
+                </>
+              ) : (
+                <g
+                  transform={`translate(${snapPreview.cursorWorld.x}, ${snapPreview.cursorWorld.y})`}
+                >
+                  <circle
+                    r={9}
+                    fill="rgba(148, 163, 184, 0.12)"
+                    stroke="#94A3B8"
+                    strokeWidth={1.2}
+                    strokeDasharray="3 3"
+                  />
+                  <text
+                    y={-15}
+                    textAnchor="middle"
+                    fill="#94A3B8"
+                    fontSize={9.5}
+                    fontFamily="DM Sans, sans-serif"
+                  >
+                    Move over a zone, gazebo, or footpath
+                  </text>
+                </g>
+              )}
+            </g>
+          )}
 
           {/* LAYER 8: Selected Agent Route Preview & Moving Student Agents (Phases 2–3) */}
           <g>

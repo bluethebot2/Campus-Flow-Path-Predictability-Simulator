@@ -6,6 +6,11 @@ import {
 import { MapOverlayHUD } from './components/MapOverlayHUD';
 import { MAP_WORLD_HEIGHT, MAP_WORLD_WIDTH } from './data/campusGraph';
 import {
+  createInitialDispenserSnapshot,
+  relocateDispenserUnit,
+  restoreSingleDispenserUnit,
+} from './systems/dispenserManager';
+import {
   GATHERING_CONFIG,
   MONITORED_LOCATIONS,
   createGatheringDetectorState,
@@ -22,6 +27,8 @@ import {
 } from './systems/movementSystem';
 import { deriveNextSeedString } from './systems/seededRandom';
 import type {
+  DispenserSnapTarget,
+  DispenserSnapshot,
   FacultyBlockId,
   GatheringSnapshot,
   InspectableEntity,
@@ -42,8 +49,16 @@ const MONITORED_JUNCTION_COUNT = MONITORED_LOCATIONS.filter(
 export default function App() {
   const [showLabels, setShowLabels] = useState(false);
   const [verifyMode, setVerifyMode] = useState(false);
+  const [showDispensers, setShowDispensers] = useState(true);
   const [leftCardOpen, setLeftCardOpen] = useState(true);
   const [rightCardOpen, setRightCardOpen] = useState(true);
+  const [rightCardTab, setRightCardTab] = useState<'hotspots' | 'dispensers'>(
+    'hotspots',
+  );
+  const [dispenserZoneFilter, setDispenserZoneFilter] = useState<string>('ALL');
+  const [placingDispenserId, setPlacingDispenserId] = useState<string | null>(
+    null,
+  );
   const [camera, setCamera] = useState<CameraState>({
     x: RIGHT_CARD_OPEN_SHIFT_X,
     y: 0,
@@ -75,10 +90,27 @@ export default function App() {
     () => gatheringDetectorRef.current.snapshot,
   );
 
+  // Phase 7: Decoupled Dispenser Management System state (38 units + live U_z per-zone counts)
+  const [dispenserSnapshot, setDispenserSnapshot] = useState<DispenserSnapshot>(
+    () => createInitialDispenserSnapshot(),
+  );
+
   const agentCountsByBlock = useMemo(
     () => getAgentCountsByBlock(agents),
     [agents],
   );
+
+  // Escape cancels active dispenser click-to-place mode
+  useEffect(() => {
+    if (!placingDispenserId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPlacingDispenserId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [placingDispenserId]);
 
   // Decoupled simulation loop:
   //   1. Movement System steps agent coordinates & routines
@@ -182,6 +214,56 @@ export default function App() {
     }
   }, []);
 
+  // Phase 7 Dispenser Management handlers
+  const handleStartPlaceDispenser = useCallback((unitId: string) => {
+    setShowDispensers(true);
+    setPlacingDispenserId(unitId);
+  }, []);
+
+  const handleCancelPlacement = useCallback(() => {
+    setPlacingDispenserId(null);
+  }, []);
+
+  const handleRelocateDispenser = useCallback(
+    (unitId: string, target: DispenserSnapTarget) => {
+      setDispenserSnapshot((prev) =>
+        relocateDispenserUnit(prev.units, unitId, target),
+      );
+      setPlacingDispenserId(null);
+      setSelectedEntity({ type: 'dispenser', id: unitId });
+    },
+    [],
+  );
+
+  const handleRestoreDispenserUnit = useCallback((unitId: string) => {
+    setDispenserSnapshot((prev) =>
+      restoreSingleDispenserUnit(prev.units, unitId),
+    );
+    setPlacingDispenserId((curr) => (curr === unitId ? null : curr));
+  }, []);
+
+  const handleResetAllDispensers = useCallback(() => {
+    setDispenserSnapshot(createInitialDispenserSnapshot());
+    setPlacingDispenserId(null);
+    setDispenserZoneFilter((curr) => (curr === 'RELOCATED' ? 'ALL' : curr));
+  }, []);
+
+  const handleClickDispenserCluster = useCallback(
+    (zoneId: string) => {
+      if (!rightCardOpen) {
+        setRightCardOpen(true);
+        setCamera((prev) => ({
+          ...prev,
+          x: prev.x + RIGHT_CARD_OPEN_SHIFT_X,
+        }));
+      }
+      setRightCardTab('dispensers');
+      setDispenserZoneFilter(zoneId);
+      setSelectedEntity({ type: 'building', id: zoneId });
+    },
+    [rightCardOpen],
+  );
+
   const zoomAroundCenter = useCallback((factor: number) => {
     const cx = MAP_WORLD_WIDTH / 2;
     const cy = MAP_WORLD_HEIGHT / 2;
@@ -229,12 +311,17 @@ export default function App() {
         onCameraChange={setCamera}
         showLabels={showLabels}
         verifyMode={verifyMode}
+        showDispensers={showDispensers}
         selectedEntity={selectedEntity}
         onSelectEntity={setSelectedEntity}
         agents={agents}
         agentCountsByBlock={agentCountsByBlock}
         activeRipples={gatheringSnapshot.activeRipples}
         monitoredLocations={MONITORED_LOCATIONS}
+        dispenserUnits={dispenserSnapshot.units}
+        placingDispenserId={placingDispenserId}
+        onRelocateDispenser={handleRelocateDispenser}
+        onClickDispenserCluster={handleClickDispenserCluster}
         onAddAgent={handleAddAgent}
         onRemoveAgent={handleRemoveAgent}
       />
@@ -245,10 +332,22 @@ export default function App() {
         onToggleLabels={() => setShowLabels((prev) => !prev)}
         verifyMode={verifyMode}
         onToggleVerifyMode={() => setVerifyMode((prev) => !prev)}
+        showDispensers={showDispensers}
+        onToggleDispensers={() => setShowDispensers((prev) => !prev)}
         leftCardOpen={leftCardOpen}
         onToggleLeftCard={() => setLeftCardOpen((prev) => !prev)}
         rightCardOpen={rightCardOpen}
         onToggleRightCard={handleToggleRightCard}
+        rightCardTab={rightCardTab}
+        onChangeRightCardTab={setRightCardTab}
+        dispenserZoneFilter={dispenserZoneFilter}
+        onChangeDispenserZoneFilter={setDispenserZoneFilter}
+        dispenserSnapshot={dispenserSnapshot}
+        placingDispenserId={placingDispenserId}
+        onStartPlaceDispenser={handleStartPlaceDispenser}
+        onCancelPlacement={handleCancelPlacement}
+        onRestoreDispenserUnit={handleRestoreDispenserUnit}
+        onResetAllDispensers={handleResetAllDispensers}
         selectedEntity={selectedEntity}
         onSelectEntity={setSelectedEntity}
         onFocusPoint={handleFocusPoint}
