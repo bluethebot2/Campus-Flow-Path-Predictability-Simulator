@@ -87,7 +87,7 @@ dispenserManager.ts (38 Units) ──► predictionCalculator.ts (What-If + Queu
 ├── vite.config.ts
 ├── .env.example                     # Default template; no API keys required
 ├── .gitignore
-├── docs/                            # all implementation plan & blueprint
+├── Docs/                            # all implementation plan & blueprint
 ├── public/
 │   └── assets/
 │       └── aistudio/                # Reference sketches & AI Studio screenshot assets
