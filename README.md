@@ -4,7 +4,7 @@ An observation-based, interactive **“What-If”** campus pedestrian and water-
 
 Instead of relying on static floorplans or campus-wide averages, this simulator models daily student movement across academic blocks, waiting shelters, and residential colleges to spot hidden bottlenecks and unserved corridors—and lets planners test relocating dispensers before physical changes are made.
 
-> **Live Demo:** `[PASTE_YOUR_PUBLISHED_DEMO_LINK_HERE]`  
+> **Live Demo:** `https://campus-flow-path-predictability-simulator.ai.studio`  
 > **Video Walkthrough:** `[PASTE_YOUR_DEMO_VIDEO_LINK_HERE]`
 
 ---
