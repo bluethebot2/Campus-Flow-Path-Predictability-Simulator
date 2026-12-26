@@ -1,0 +1,233 @@
+﻿Week 1: Frame — UIS Campus Flow & Path Predictability Simulator
+(Disclaimer: This is prototype built from my own daily experience as a student and from campus dispenser list. It does not use live CCTV, Sensors, or real-time data. Foot traffic numbers, the calculator multiplier are all my assumptions, so the results are estimates in simulations footpath ecosystem of “what-if” ideas, not exact prediction of real world)
+
+
+Well basically :
+Architecture × Game Design × Predictive Math sandbox 🛠️✨
+	________________
+
+
+________________
+
+
+Introduction
+Campaign: Friday Night Buildin' (GDGoC UTM) — Theme 1: Cities & Communities of Tomorrow 
+Selected Lane: Mobility (pedestrian walking corridors) & Public Space / Local Services 
+Real Place: Universiti Islam Selangor (UIS), Bandar Seri Putra 
+Role / Mode: Solo Builder (with AI Co-Pilot)
+1. Problem Brief
+Core Problem: Frequent Changes in Campus Water Facilities
+* My university has experienced several changes in its campus water facilities over time.
+* Initially, students used coin-operated water machines.
+* Later, the university introduced Coway water dispensers, but these frequently ran out of water (habis).
+* After that, students increasingly relied on bottled water sold around campus.
+* Eventually, the university introduced self-service QR-payment mineral water dispensers again.
+My Observation:
+* The university has repeatedly changed its approach to providing drinking water for students.
+* Students still need convenient and accessible drinking water around campus.
+* This raises questions about whether the existing dispenser locations are suitable for students' daily movement and needs.
+Target Users
+1. Students & Hostel Residents
+* Need to know where water dispensers are located around campus.
+* I want to identify nearby dispensers and avoid unnecessary walking.
+* Benefit from knowing which areas have accessible water facilities.
+2. Campus Management & Vendors
+* Need a visual simulation of student walking paths and gathering areas.
+* Want to identify areas where many students are likely to gather or pass through.
+* Can use the simulation to explore suitable locations for new food stalls or water dispensers.
+* Can identify potentially crowded areas and less-used spaces before deciding where to place facilities.
+Red Area = a visual indicator for places where many simulated students gather.
+You could call it a High-Density Area or simply a Crowded Area.
+	Data Plan 
+1.Map
+Block based: 
+NO
+	Campus Zone / Building
+Dispenser Units
+
+
+	Building Dispenser Units
+
+
+	1
+	Blok 1
+	2
+	2
+	Blok 2
+	1
+	3
+	Blok 3
+	2 + 2 
+	4
+	Blok 4
+	1
+	5
+	Blok 5
+	1
+	6
+	Blok 6
+	4 +2
+	7
+	Asrama Lelaki
+	15
+	8
+	Asrama Perempuan
+	8
+	
+
+	All Zone
+	38
+	  
+  
+  
+
+With waiting gazebos 
+  
+
+Restrain:
+
+
+
+
+  	
+
+	
+
+________________
+
+
+Implementation Pipeline (V2)
+Phase 1: Create the Environment -> the UI
+* Create the empty simulation environment.
+* Add the main paths and shortcut paths.
+* Add the building zones and relevant locations.
+* Add pinpoint waiting gazebos
+* Footpath layers: 
+   * Yellow paths: Main pedestrian footpaths.  
+   * ​Green paths: Shortcut footpaths (desire lines).
+* 4 Core Activity areas:
+   * Pondok , Cafe, Masjid, Class, Dorm 
+* No agent behaviour yet.
+* Adding temporarily empty container for the agent + environment control and Calculator prediction display + which area/building red ripple
+Phase 2: Spawn Agents (For Testing)
+* Spawn 5 agents (NPCs) in the environment.
+* Give each agent an initial position.
+Phase 3: Agent Movement 
+* Make agents walk along the available paths.
+* Ensure agents can move between locations.
+* Keep the movement system responsible for controlling agent movement.
+Phase 3.2: Adding and Removing Agents
+* Each eligible faculty block has (+) and (−) controls.
+* (+) Add Agent: Spawns a new student agent from the dormitory. The agent then travels along the available campus paths towards the selected faculty block.
+* (−) Remove Agent: Removes one agent associated with the selected faculty block.
+* Exclusions: Café, dormitories and waiting gazebos (pondok) do not have these controls.
+* UI Behaviour:
+* Each faculty block displays its own (+) and (−) controls.
+* The displayed agent count updates when an agent is added or removed.
+* Agent movement should be handled by the movement system.
+—------- MVP 2 —-------------------—--------------------------------------------------- 
+Phase 4: Basic Agent Behaviour
+* Implement traditional scripted if/else behaviours.
+* Define simple movement decisions.
+Seed = used for the whole simulation 
+	* Plan the schedule for students: 
+   * Plan the Student’s library
+{
+Faculty: [based on what faculty they from]
+Class time choose: (Rush morning, Evening, Night) can choose more than one [use Percentages of all agents
+   - morning Rush : 80% class , 10%Cafe
+   - Evening : 50% class, 40% cafe, 20% dorm
+   - Night: 10% class, 20% cafe, 70% dorm  
+]
+How many class: [master seed]
+Path preferable: [Master Seed]
+base routine: 
+   Go to class → Go to dorm / cafe 
+If go to class True:
+   waiting in the building cooldown —> disappear (for few seconds) → appear and —> Go to other class or Go to dorm or go to cafe 
+} 
+   * Add random seeds or advanced behaviour 
+Phase 4.2: Agent Behaviour Display
+   * Provide an Agent Profile Library to display information about the student agents in the simulation.
+   * Display agents in a list of individual cards.
+   * Each card represents one student agent and shows a brief overview of their profile, including:
+   * Agent ID
+   * Assigned faculty
+   * Current activity
+   * Preferred path
+   * Class schedule
+   * When a user clicks an agent card, expand or open the card to display the agent's full profile and assigned routine.
+   * Agent information should reflect the generated profile and update its current activity as the simulation progresses.
+   * recommendation: Use expandable cards or a side panel rather than displaying every full profile simultaneously. This keeps the interface clean when you eventually have 15 agents.
+—--------- MVP 3 —-----------------------------------------------------------------------------------------
+Phase 5: Gathering Detection 
+   * Monitor the positions of agents.
+   * Detect when multiple agents accumulate in the same location.
+   * Keep the gathering detector separate from the movement system.
+Phase 6: Visualisation (ripple : yellow - red)
+   * Visualise detected gathering areas in red.
+   * Display the areas where agents accumulate.
+   * Update the visualisation based on the gathering detector's results.
+—--------MVP 4—--------------------------------------------------------------------------------------------------------
+Phase 7: Water Dispenser Placement & Management
+   * Display all 38 water dispenser units on the campus map.
+   * Each dispenser must have a unique identifier based on its assigned campus zone or building.
+   * Allow users to manually place and reposition dispenser markers on the map.
+   * Users can select a dispenser by its existing tag (e.g. Blok 6) and pinpoint its exact location within the selected building or area.
+   * Dispenser markers can be placed in eligible locations, including:
+   * Buildings
+   * Campus walking paths
+   * Waiting gazebos (pondok)
+   * Mosque
+   * Allow users to update a dispenser's assigned location or tag when necessary.
+   * Ensure each dispenser retains its unique identity when its map position is changed.
+
+
+NO
+	Campus Zone / Building
+Dispenser Units
+
+
+	Building Dispenser Units
+
+
+	1
+	Blok 1
+	2
+	2
+	Blok 2
+	1
+	3
+	Blok 3
+	2 + 2 
+	4
+	Blok 4
+	1
+	5
+	Blok 5
+	1
+	6
+	Blok 6
+	4 +2
+	7
+	Asrama Lelaki
+	15
+	8
+	Asrama Perempuan
+	8
+	
+
+	All Zone
+	38
+	
+
+—------ MVP 5 —--------------------------------------------------------------------------------------------------------
+Phase 7: Calculator Prediction
+Core System Responsibilities
+   1. Movement System: Controls agent movement.
+   2. Gathering Detector: Observes agent positions and detects gathering.
+   3. Visualisation System: Displays detected gathering areas
+Important Implementation Note
+   * Movement and gathering detection operate repeatedly during the simulation.
+   * Visualisation updates as new detection results become available.
+   * This is a prototype simulation, not a measurement of actual campus crowd density.
