@@ -1,4 +1,4 @@
-﻿Week 1: Frame — UIS Campus Flow & Path Predictability Simulator
+﻿Week 1: Frame —Campus Flow & Path Predictability Simulator
 (Disclaimer: This is prototype built from my own daily experience as a student and from campus dispenser list. It does not use live CCTV, Sensors, or real-time data. Foot traffic numbers, the calculator multiplier are all my assumptions, so the results are estimates in simulations footpath ecosystem of “what-if” ideas, not exact prediction of real world)
 
 
