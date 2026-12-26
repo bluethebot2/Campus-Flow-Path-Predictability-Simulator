@@ -4,9 +4,8 @@ An observation-based, interactive **“What-If”** campus pedestrian and water-
 
 Instead of relying on static floorplans or campus-wide averages, this simulator models daily student movement across academic blocks, waiting shelters, and residential colleges to spot hidden bottlenecks and unserved corridors—and lets planners test relocating dispensers before physical changes are made.
 
-> **Live Demo:** `https://campus-flow-path-predictability-simulator.ai.studio`  
-> **Video Walkthrough:** `[PASTE_YOUR_DEMO_VIDEO_LINK_HERE]`
-
+> **Live Demo:** https://campus-flow-path-predictability-simulator.ai.studio  
+> **Video Walkthrough:** "[Your video link here]"
 ---
 
 ## Disclaimer & Honest Limitations
@@ -80,8 +79,7 @@ dispenserManager.ts (38 Units) ──► predictionCalculator.ts (What-If + Queu
 
 ```text
 .
-├── README.md
-├── docs.md                          # all implementation plan & blueprint 
+├── README.md 
 ├── index.html
 ├── metadata.json                    # App metadata
 ├── package.json
@@ -89,6 +87,7 @@ dispenserManager.ts (38 Units) ──► predictionCalculator.ts (What-If + Queu
 ├── vite.config.ts
 ├── .env.example                     # Default template; no API keys required
 ├── .gitignore
+├── docs/                            # all implementation plan & blueprint
 ├── public/
 │   └── assets/
 │       └── aistudio/                # Reference sketches & AI Studio screenshot assets
